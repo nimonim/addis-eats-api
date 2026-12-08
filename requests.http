@@ -1,0 +1,66 @@
+### 1. Get all restaurants
+GET http://localhost:3000/api/restaurants
+
+### 2. Get restaurants filtered by area (Bole)
+GET http://localhost:3000/api/restaurants?area=Bole
+
+### 3. Get open restaurants
+GET http://localhost:3000/api/restaurants/open
+
+### 4. Get restaurant by ID (1)
+GET http://localhost:3000/api/restaurants/1
+
+### 5. Get non-existent restaurant (tests 404)
+GET http://localhost:3000/api/restaurants/99
+
+### 6. Create a new restaurant (valid)
+POST http://localhost:3000/api/restaurants
+Content-Type: application/json
+
+{
+  "name": "Totot Traditional Restaurant",
+  "area": "Megenagna",
+  "isOpen": true
+}
+
+### 7. Create a restaurant with invalid area "Adama" (tests 400)
+POST http://localhost:3000/api/restaurants
+Content-Type: application/json
+
+{
+  "name": "Adama Kitchen",
+  "area": "Adama",
+  "isOpen": true
+}
+
+### 8. Get all dishes
+GET http://localhost:3000/api/dishes
+
+### 9. Get dishes filtered by restaurantId (1)
+GET http://localhost:3000/api/dishes?restaurantId=1
+
+### 10. Get dish by ID (1)
+GET http://localhost:3000/api/dishes/1
+
+### 11. Get non-existent dish (tests 404)
+GET http://localhost:3000/api/dishes/99
+
+### 12. Create a new dish (valid)
+POST http://localhost:3000/api/dishes
+Content-Type: application/json
+
+{
+  "name": "Special Tibs",
+  "priceSantim": 38000,
+  "restaurantId": 1
+}
+
+### 13. Create a dish with non-existent restaurantId 99 (tests 400)
+POST http://localhost:3000/api/dishes
+Content-Type: application/json
+
+{
+  "name": "Ghost Dish",
+  "priceSantim": 15000,
+  "restaurantId": 99
+}
