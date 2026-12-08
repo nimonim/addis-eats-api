@@ -14,5 +14,6 @@ import { DishesService } from './dishes.service';
       useClass: InMemoryDishRepository,
     },
   ],
+  exports: [DISH_REPOSITORY],
 })
 export class DishesModule {}
