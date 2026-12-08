@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   DishNotFoundError,
   InvalidRestaurantReferenceError,
@@ -14,6 +15,8 @@ import { CreateDishDto } from './dto/create-dish.dto';
 @Injectable()
 export class DishesService {
   constructor(
+    @InjectPinoLogger(DishesService.name)
+    private readonly logger: PinoLogger,
     @Inject(DISH_REPOSITORY)
     private readonly dishRepository: DishRepository,
     @Inject(RESTAURANT_REPOSITORY)
@@ -21,23 +24,34 @@ export class DishesService {
   ) {}
 
   findAll(restaurantId?: number): Dish[] {
-    if (restaurantId !== undefined) {
-      return this.dishRepository.byRestaurantId(restaurantId);
-    }
-    return this.dishRepository.all();
+    const dishes =
+      restaurantId !== undefined
+        ? this.dishRepository.byRestaurantId(restaurantId)
+        : this.dishRepository.all();
+    this.logger.info(
+      { restaurantId: restaurantId ?? null, count: dishes.length },
+      'Fetched dishes',
+    );
+    return dishes;
   }
 
   findOne(id: number): Dish {
     const dish = this.dishRepository.byId(id);
     if (!dish) {
+      this.logger.warn({ dishId: id }, 'Dish not found');
       throw new DishNotFoundError(id);
     }
+    this.logger.info({ dishId: dish.id }, 'Fetched dish');
     return dish;
   }
 
   create(dto: CreateDishDto): Dish {
     const restaurant = this.restaurantRepository.byId(dto.restaurantId);
     if (!restaurant) {
+      this.logger.warn(
+        { restaurantId: dto.restaurantId },
+        'Invalid restaurant reference for dish creation',
+      );
       throw new InvalidRestaurantReferenceError(dto.restaurantId);
     }
 
@@ -54,6 +68,15 @@ export class DishesService {
       priceSantim: dto.priceSantim,
     };
 
-    return this.dishRepository.save(dish);
+    const saved = this.dishRepository.save(dish);
+    this.logger.info(
+      {
+        dishId: saved.id,
+        restaurantId: saved.restaurantId,
+        priceSantim: saved.priceSantim,
+      },
+      'Created dish',
+    );
+    return saved;
   }
 }

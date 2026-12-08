@@ -1,4 +1,5 @@
 import { Controller, Get, INestApplication } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -10,6 +11,7 @@ import { configureApp } from '../src/main';
 import { Order } from '../src/orders/order.types';
 import { Restaurant } from '../src/restaurants/restaurant.types';
 
+@ApiExcludeController()
 @Controller('test-errors')
 class TestErrorsController {
   @Get('payment-declined')
@@ -21,6 +23,22 @@ class TestErrorsController {
   throwUnhandled(): void {
     throw new Error('Sensitive internal connection string leaked');
   }
+}
+
+interface OpenApiDocumentShape {
+  info: {
+    title: string;
+    description: string;
+    version: string;
+  };
+  tags: Array<{ name: string }>;
+  components: {
+    securitySchemes: Record<
+      string,
+      { type: string; name: string; in: string }
+    >;
+  };
+  paths: Record<string, Record<string, { summary?: string }>>;
 }
 
 function assertErrorShape(
@@ -216,7 +234,6 @@ describe('Addis Eats API (e2e)', () => {
   });
 
   it('POST /api/orders enforces guard order: 404 -> 409 -> 422 -> calculate', async () => {
-    // 1. Existence (404) takes precedence even if lines have invalid dishes
     const notFound = await request(app.getHttpServer())
       .post('/api/orders')
       .send({
@@ -227,7 +244,6 @@ describe('Addis Eats API (e2e)', () => {
       .expect(404);
     assertErrorShape(notFound.body as ApiErrorResponse, 404, '/api/orders', null);
 
-    // 2. State (409) for closed restaurant (id 2) takes precedence over dish checks
     const closed = await request(app.getHttpServer())
       .post('/api/orders')
       .send({
@@ -238,7 +254,6 @@ describe('Addis Eats API (e2e)', () => {
       .expect(409);
     assertErrorShape(closed.body as ApiErrorResponse, 409, '/api/orders', null);
 
-    // 3. Relationships (422) when dish 3 (belongs to restaurant 2) is ordered from restaurant 1
     const notOnMenu = await request(app.getHttpServer())
       .post('/api/orders')
       .send({
@@ -254,7 +269,6 @@ describe('Addis Eats API (e2e)', () => {
       null,
     );
 
-    // 4. Valid scheduled order calculates totalSantim on the server
     const futureIso = new Date(Date.now() + 86_400_000).toISOString();
     const created = await request(app.getHttpServer())
       .post('/api/orders')
@@ -262,8 +276,8 @@ describe('Addis Eats API (e2e)', () => {
         restaurantId: 1,
         phone: '+251911223344',
         lines: [
-          { dishId: 1, quantity: 2 }, // 45000 * 2 = 90000
-          { dishId: 2, quantity: 1 }, // 25000 * 1 = 25000
+          { dishId: 1, quantity: 2 },
+          { dishId: 2, quantity: 1 },
         ],
         isScheduled: true,
         scheduledFor: futureIso,
@@ -275,7 +289,7 @@ describe('Addis Eats API (e2e)', () => {
     expect(order.totalSantim).toBe(115000);
   });
 
-  it('PATCH /api/orders/:id/status enforces state machine transitions and throws 409 on invalid', async () => {
+  it('PATCH /api/orders/:id/status and POST /api/orders/:id/cancel enforce state transitions', async () => {
     const created = await request(app.getHttpServer())
       .post('/api/orders')
       .send({
@@ -286,7 +300,6 @@ describe('Addis Eats API (e2e)', () => {
       .expect(201);
     const order = created.body as Order;
 
-    // Invalid jump PENDING -> DELIVERED returns 409
     const invalidJump = await request(app.getHttpServer())
       .patch(`/api/orders/${order.id}/status`)
       .send({ status: 'DELIVERED' })
@@ -298,7 +311,6 @@ describe('Addis Eats API (e2e)', () => {
       null,
     );
 
-    // Valid chain: PENDING -> PREPARING -> ON_THE_WAY -> DELIVERED
     await request(app.getHttpServer())
       .patch(`/api/orders/${order.id}/status`)
       .send({ status: 'PREPARING' })
@@ -313,17 +325,28 @@ describe('Addis Eats API (e2e)', () => {
       .expect(200);
     expect((delivered.body as Order).status).toBe('DELIVERED');
 
-    // Terminal state DELIVERED -> CANCELLED returns 409
     const terminalErr = await request(app.getHttpServer())
-      .patch(`/api/orders/${order.id}/status`)
-      .send({ status: 'CANCELLED' })
+      .post(`/api/orders/${order.id}/cancel`)
       .expect(409);
     assertErrorShape(
       terminalErr.body as ApiErrorResponse,
       409,
-      `/api/orders/${order.id}/status`,
+      `/api/orders/${order.id}/cancel`,
       null,
     );
+
+    const secondOrder = await request(app.getHttpServer())
+      .post('/api/orders')
+      .send({
+        restaurantId: 1,
+        phone: '0911223344',
+        lines: [{ dishId: 1, quantity: 1 }],
+      })
+      .expect(201);
+    const cancelled = await request(app.getHttpServer())
+      .post(`/api/orders/${(secondOrder.body as Order).id}/cancel`)
+      .expect(200);
+    expect((cancelled.body as Order).status).toBe('CANCELLED');
   });
 
   it('AllExceptionsFilter maps PaymentDeclinedError to 402 and masks 500 stack traces', async () => {
@@ -346,5 +369,111 @@ describe('Addis Eats API (e2e)', () => {
     assertErrorShape(body, 500, '/api/test-errors/unhandled', 'err-500');
     expect(body.message).toBe('Internal server error');
     expect(JSON.stringify(body)).not.toContain('Sensitive');
+  });
+
+  it('Swagger exposes all 12 endpoints with metadata and x-api-key scheme at /docs-json', async () => {
+    const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    const doc = res.body as OpenApiDocumentShape;
+
+    expect(doc.info.title).toBe('Addis Eats API');
+    expect(doc.info.description).toBe(
+      'Food delivery for Addis Ababa. Money is in santim; phone numbers are TeleBirr format.',
+    );
+    expect(doc.info.version).toBe('1.0');
+    expect(doc.tags.map((tag) => tag.name)).toEqual([
+      'restaurants',
+      'dishes',
+      'orders',
+    ]);
+    expect(doc.components.securitySchemes['x-api-key']).toMatchObject({
+      type: 'apiKey',
+      name: 'x-api-key',
+      in: 'header',
+    });
+
+    const operations = Object.values(doc.paths).flatMap((pathItem) =>
+      Object.values(pathItem),
+    );
+    expect(operations).toHaveLength(12);
+    expect(
+      operations.every(
+        (op) => typeof op.summary === 'string' && op.summary.length > 0,
+      ),
+    ).toBe(true);
+  });
+
+  it('Swagger /docs is disabled when NODE_ENV === "production"', async () => {
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    let prodApp: INestApplication<App> | undefined;
+
+    try {
+      const moduleFixture = await Test.createTestingModule({
+        imports: [AppModule],
+      }).compile();
+      prodApp = moduleFixture.createNestApplication<INestApplication<App>>();
+      configureApp(prodApp);
+      await prodApp.init();
+
+      await request(prodApp.getHttpServer()).get('/docs-json').expect(404);
+    } finally {
+      if (prodApp) {
+        await prodApp.close();
+      }
+      process.env.NODE_ENV = previousEnv;
+    }
+  });
+
+  it('Pino logs single-line JSON, propagates requestId, and redacts sensitive fields', async () => {
+    const chunks: string[] = [];
+    const writeSpy = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array): boolean => {
+        chunks.push(
+          typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'),
+        );
+        return true;
+      });
+
+    try {
+      await request(app.getHttpServer())
+        .post('/api/orders')
+        .set('x-request-id', 'trace-day60-123')
+        .set('authorization', 'Bearer super-secret-token')
+        .set('x-api-key', 'secret-api-key')
+        .send({
+          restaurantId: 1,
+          phone: '+251911223344',
+          lines: [{ dishId: 1, quantity: 1 }],
+        })
+        .expect(201);
+
+      const rawOutput = chunks.join('');
+      const lines = rawOutput
+        .trim()
+        .split('\n')
+        .filter((line) => line.length > 0);
+
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      expect(rawOutput).not.toContain('+251911223344');
+      expect(rawOutput).not.toContain('super-secret-token');
+      expect(rawOutput).not.toContain('secret-api-key');
+
+      const parsedLogs = lines.map(
+        (line) => JSON.parse(line) as Record<string, unknown>,
+      );
+      const orderLogs = parsedLogs.filter(
+        (entry) => entry.requestId === 'trace-day60-123',
+      );
+      expect(orderLogs.length).toBeGreaterThanOrEqual(2);
+      expect(
+        orderLogs.some(
+          (entry) =>
+            entry.context === 'OrdersService' && entry.phone === '[redacted]',
+        ),
+      ).toBe(true);
+    } finally {
+      writeSpy.mockRestore();
+    }
   });
 });

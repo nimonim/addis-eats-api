@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { RestaurantNotFoundError } from '../common/errors/domain.errors';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { Area, Restaurant } from './restaurant.types';
@@ -10,29 +11,42 @@ import {
 @Injectable()
 export class RestaurantsService {
   constructor(
+    @InjectPinoLogger(RestaurantsService.name)
+    private readonly logger: PinoLogger,
     @Inject(RESTAURANT_REPOSITORY)
     private readonly restaurantRepository: RestaurantRepository,
   ) {}
 
   findAll(area?: Area): Restaurant[] {
     const restaurants = this.restaurantRepository.all();
-    if (area) {
-      return restaurants.filter((restaurant) => restaurant.area === area);
-    }
-    return restaurants;
+    const filtered = area
+      ? restaurants.filter((restaurant) => restaurant.area === area)
+      : restaurants;
+    this.logger.info(
+      { area: area ?? null, count: filtered.length },
+      'Fetched restaurants',
+    );
+    return filtered;
   }
 
   findOpen(): Restaurant[] {
-    return this.restaurantRepository
+    const openRestaurants = this.restaurantRepository
       .all()
       .filter((restaurant) => restaurant.isOpen);
+    this.logger.info(
+      { count: openRestaurants.length },
+      'Fetched open restaurants',
+    );
+    return openRestaurants;
   }
 
   findOne(id: number): Restaurant {
     const restaurant = this.restaurantRepository.byId(id);
     if (!restaurant) {
+      this.logger.warn({ restaurantId: id }, 'Restaurant not found');
       throw new RestaurantNotFoundError(id);
     }
+    this.logger.info({ restaurantId: restaurant.id }, 'Fetched restaurant');
     return restaurant;
   }
 
@@ -50,6 +64,11 @@ export class RestaurantsService {
       isOpen: dto.isOpen ?? true,
     };
 
-    return this.restaurantRepository.save(restaurant);
+    const saved = this.restaurantRepository.save(restaurant);
+    this.logger.info(
+      { restaurantId: saved.id, area: saved.area, isOpen: saved.isOpen },
+      'Created restaurant',
+    );
+    return saved;
   }
 }

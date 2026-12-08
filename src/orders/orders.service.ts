@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   DishNotOnMenuError,
   InvalidTransitionError,
@@ -23,6 +24,8 @@ import { ORDER_REPOSITORY, OrderRepository } from './orders.repository';
 @Injectable()
 export class OrdersService {
   constructor(
+    @InjectPinoLogger(OrdersService.name)
+    private readonly logger: PinoLogger,
     @Inject(ORDER_REPOSITORY)
     private readonly orderRepository: OrderRepository,
     @Inject(RESTAURANT_REPOSITORY)
@@ -32,14 +35,18 @@ export class OrdersService {
   ) {}
 
   findAll(): Order[] {
-    return this.orderRepository.all();
+    const orders = this.orderRepository.all();
+    this.logger.info({ count: orders.length }, 'Fetched orders');
+    return orders;
   }
 
   findOne(id: number): Order {
     const order = this.orderRepository.byId(id);
     if (!order) {
+      this.logger.warn({ orderId: id }, 'Order not found');
       throw new OrderNotFoundError(id);
     }
+    this.logger.info({ orderId: order.id }, 'Fetched order');
     return order;
   }
 
@@ -47,11 +54,19 @@ export class OrdersService {
     // 1. Check existence (404)
     const restaurant = this.restaurantRepository.byId(dto.restaurantId);
     if (!restaurant) {
+      this.logger.warn(
+        { restaurantId: dto.restaurantId },
+        'Order rejected: restaurant not found',
+      );
       throw new RestaurantNotFoundError(dto.restaurantId);
     }
 
     // 2. Check state (409)
     if (!restaurant.isOpen) {
+      this.logger.warn(
+        { restaurantId: restaurant.id },
+        'Order rejected: restaurant is closed',
+      );
       throw new RestaurantClosedError(restaurant.id);
     }
 
@@ -60,6 +75,10 @@ export class OrdersService {
     for (const lineDto of dto.lines) {
       const dish = this.dishRepository.byId(lineDto.dishId);
       if (!dish || dish.restaurantId !== restaurant.id) {
+        this.logger.warn(
+          { dishId: lineDto.dishId, restaurantId: restaurant.id },
+          'Order rejected: dish not on restaurant menu',
+        );
         throw new DishNotOnMenuError(lineDto.dishId, restaurant.id);
       }
 
@@ -97,18 +116,39 @@ export class OrdersService {
       createdAt: new Date(),
     };
 
-    return this.orderRepository.save(order);
+    const saved = this.orderRepository.save(order);
+    this.logger.info(
+      {
+        orderId: saved.id,
+        restaurantId: saved.restaurantId,
+        phone: saved.phone,
+        totalSantim: saved.totalSantim,
+        lineCount: saved.lines.length,
+      },
+      'Created order',
+    );
+    return saved;
   }
 
   updateStatus(id: number, nextStatus: OrderStatus): Order {
     const order = this.findOne(id);
-    const allowedTransitions = ORDER_TRANSITIONS[order.status];
+    const previousStatus = order.status;
+    const allowedTransitions = ORDER_TRANSITIONS[previousStatus];
 
     if (!allowedTransitions.includes(nextStatus)) {
-      throw new InvalidTransitionError(order.status, nextStatus);
+      this.logger.warn(
+        { orderId: id, fromStatus: previousStatus, toStatus: nextStatus },
+        'Invalid order status transition',
+      );
+      throw new InvalidTransitionError(previousStatus, nextStatus);
     }
 
     order.status = nextStatus;
-    return this.orderRepository.save(order);
+    const saved = this.orderRepository.save(order);
+    this.logger.info(
+      { orderId: saved.id, fromStatus: previousStatus, toStatus: saved.status },
+      'Updated order status',
+    );
+    return saved;
   }
 }
