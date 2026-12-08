@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Controller, Get, INestApplication } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -7,7 +9,9 @@ import { AppModule } from '../src/app.module';
 import { PaymentDeclinedError } from '../src/common/errors/domain.errors';
 import { ApiErrorResponse } from '../src/common/filters/all-exceptions.filter';
 import { Dish } from '../src/dishes/dish.types';
+import { MAILER_SERVICE, MailerService, SendMailInput } from '../src/mail/mail.types';
 import { configureApp } from '../src/main';
+import { NotificationsService } from '../src/notifications/notifications.service';
 import { Order } from '../src/orders/order.types';
 import { Restaurant } from '../src/restaurants/restaurant.types';
 
@@ -37,6 +41,7 @@ interface OpenApiDocumentShape {
       string,
       { type: string; name: string; in: string }
     >;
+    schemas: Record<string, unknown>;
   };
   paths: Record<string, Record<string, { summary?: string }>>;
 }
@@ -371,8 +376,9 @@ describe('Addis Eats API (e2e)', () => {
     expect(JSON.stringify(body)).not.toContain('Sensitive');
   });
 
-  it('Swagger exposes all 12 endpoints with metadata and x-api-key scheme at /docs-json', async () => {
+  it('Swagger exposes all 12 endpoints with metadata and x-api-key scheme at /docs-json and /api/docs-json', async () => {
     const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    await request(app.getHttpServer()).get('/api/docs-json').expect(200);
     const doc = res.body as OpenApiDocumentShape;
 
     expect(doc.info.title).toBe('Addis Eats API');
@@ -383,13 +389,14 @@ describe('Addis Eats API (e2e)', () => {
     expect(doc.tags.map((tag) => tag.name)).toEqual([
       'restaurants',
       'dishes',
-      'orders',
+      'Orders',
     ]);
     expect(doc.components.securitySchemes['x-api-key']).toMatchObject({
       type: 'apiKey',
       name: 'x-api-key',
       in: 'header',
     });
+    expect(doc.components.schemas['OrderResponseDto']).toBeDefined();
 
     const operations = Object.values(doc.paths).flatMap((pathItem) =>
       Object.values(pathItem),
@@ -474,6 +481,160 @@ describe('Addis Eats API (e2e)', () => {
       ).toBe(true);
     } finally {
       writeSpy.mockRestore();
+    }
+  });
+
+  it('POST /api/orders rejects email in request DTO and writes formatted HTML preview to ./tmp/mail', async () => {
+    const mailDir = resolve(process.cwd(), 'tmp', 'mail');
+    if (existsSync(mailDir)) {
+      rmSync(mailDir, { recursive: true, force: true });
+    }
+
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .send({
+        restaurantId: 1,
+        phone: '+251911223344',
+        email: 'attacker@example.com',
+        lines: [{ dishId: 1, quantity: 1 }],
+      })
+      .expect(400);
+
+    const chunks: string[] = [];
+    const writeSpy = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array): boolean => {
+        chunks.push(
+          typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'),
+        );
+        return true;
+      });
+
+    try {
+      await request(app.getHttpServer())
+        .post('/api/orders')
+        .send({
+          restaurantId: 1,
+          phone: '+251911223344',
+          lines: [
+            { dishId: 1, quantity: 2 },
+            { dishId: 2, quantity: 1 },
+          ],
+        })
+        .expect(201);
+
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+
+      expect(existsSync(mailDir)).toBe(true);
+      const files = readdirSync(mailDir).filter((file) => file.endsWith('.html'));
+      expect(files.length).toBeGreaterThanOrEqual(1);
+
+      const html = readFileSync(resolve(mailDir, files[0]), 'utf8');
+      expect(html).toContain('Almaz Tadesse');
+      expect(html).toContain('Yod Abyssinia Traditional Restaurant');
+      expect(html).toContain('Bole');
+      expect(html).toContain('2x');
+      expect(html).toContain('Doro Wat');
+      expect(html).toContain('900.00 ETB');
+      expect(html).toContain('1,150.00 ETB');
+      expect(html).toContain('http://localhost:3000/orders/1');
+
+      const logOutput = chunks.join('');
+      expect(logOutput).toContain('alm***@example.et');
+      expect(logOutput).not.toContain('almaz@example.et');
+      expect(logOutput).not.toContain('<!DOCTYPE html>');
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
+  it('POST /api/orders returns 201 even when MailerService throws and enforces idempotency', async () => {
+    const sentInputs: SendMailInput[] = [];
+    let shouldFail = false;
+
+    const fakeMailer: MailerService = {
+      send: async (input: SendMailInput): Promise<void> => {
+        if (shouldFail) {
+          throw new Error('SMTP connection refused');
+        }
+        sentInputs.push(input);
+        await Promise.resolve();
+      },
+    };
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(MAILER_SERVICE)
+      .useValue(fakeMailer)
+      .compile();
+
+    const resilientApp =
+      moduleFixture.createNestApplication<INestApplication<App>>();
+    configureApp(resilientApp);
+    await resilientApp.init();
+
+    try {
+      // 1. Mailer throws, yet POST /api/orders still returns 201
+      shouldFail = true;
+      const failedMailOrder = await request(resilientApp.getHttpServer())
+        .post('/api/orders')
+        .send({
+          restaurantId: 1,
+          phone: '+251911223344',
+          lines: [{ dishId: 1, quantity: 1 }],
+        })
+        .expect(201);
+      expect((failedMailOrder.body as Order).id).toBe(1);
+
+      // 2. Duplicate HTTP trigger with same Idempotency-Key returns same order & sends once
+      shouldFail = false;
+      const first = await request(resilientApp.getHttpServer())
+        .post('/api/orders')
+        .set('Idempotency-Key', 'idem-order-key-1')
+        .send({
+          restaurantId: 1,
+          phone: '+251911223344',
+          lines: [
+            { dishId: 1, quantity: 2 },
+            { dishId: 2, quantity: 1 },
+          ],
+        })
+        .expect(201);
+
+      const second = await request(resilientApp.getHttpServer())
+        .post('/api/orders')
+        .set('Idempotency-Key', 'idem-order-key-1')
+        .send({
+          restaurantId: 1,
+          phone: '+251911223344',
+          lines: [
+            { dishId: 1, quantity: 2 },
+            { dishId: 2, quantity: 1 },
+          ],
+        })
+        .expect(201);
+
+      const firstOrder = first.body as Order;
+      const secondOrder = second.body as Order;
+      expect(secondOrder.id).toBe(firstOrder.id);
+
+      // 3. Direct NotificationsService duplicate call is also idempotent
+      const notifications = resilientApp.get(NotificationsService);
+      notifications.orderPlaced(firstOrder);
+
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      expect(sentInputs).toHaveLength(1);
+      expect(sentInputs[0].idempotencyKey).toBe(`order-confirmed:${firstOrder.id}`);
+      expect(sentInputs[0].subject).toBe(
+        `Order #${firstOrder.id} confirmed - Yod Abyssinia Traditional Restaurant (1,150.00 ETB)`,
+      );
+      expect(sentInputs[0].text).toContain('1,150.00 ETB');
+      expect(sentInputs[0].text).toContain(
+        `http://localhost:3000/orders/${firstOrder.id}`,
+      );
+    } finally {
+      await resilientApp.close();
     }
   });
 });

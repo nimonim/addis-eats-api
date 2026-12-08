@@ -6,12 +6,14 @@ export const ORDER_REPOSITORY = Symbol('ORDER_REPOSITORY');
 export interface OrderRepository {
   all(): Order[];
   byId(id: number): Order | undefined;
-  save(order: Order): Order;
+  byIdempotencyKey(key: string): Order | undefined;
+  save(order: Order, idempotencyKey?: string): Order;
 }
 
 @Injectable()
 export class InMemoryOrderRepository implements OrderRepository {
   private readonly store = new Map<number, Order>();
+  private readonly idempotencyIndex = new Map<string, number>();
 
   all(): Order[] {
     return Array.from(this.store.values());
@@ -21,8 +23,19 @@ export class InMemoryOrderRepository implements OrderRepository {
     return this.store.get(id);
   }
 
-  save(order: Order): Order {
+  byIdempotencyKey(key: string): Order | undefined {
+    const orderId = this.idempotencyIndex.get(key);
+    if (orderId === undefined) {
+      return undefined;
+    }
+    return this.store.get(orderId);
+  }
+
+  save(order: Order, idempotencyKey?: string): Order {
     this.store.set(order.id, order);
+    if (idempotencyKey) {
+      this.idempotencyIndex.set(idempotencyKey, order.id);
+    }
     return order;
   }
 }

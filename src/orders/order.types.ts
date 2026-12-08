@@ -24,10 +24,16 @@ export interface OrderLine {
   readonly lineTotalSantim: number;
 }
 
+export interface OrderUser {
+  readonly name: string;
+  readonly email: string;
+}
+
 export interface Order {
   readonly id: number;
   readonly restaurantId: number;
   readonly phone: string;
+  readonly user?: OrderUser;
   readonly lines: readonly OrderLine[];
   readonly totalSantim: number;
   status: OrderStatus;

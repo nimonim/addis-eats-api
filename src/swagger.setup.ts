@@ -12,7 +12,7 @@ export function setupSwagger(app: INestApplication): void {
     .setVersion('1.0')
     .addTag('restaurants')
     .addTag('dishes')
-    .addTag('orders')
+    .addTag('Orders')
     .addApiKey(
       {
         type: 'apiKey',
@@ -31,10 +31,12 @@ export function setupSwagger(app: INestApplication): void {
   }
 
   if (process.env.NODE_ENV !== 'production') {
-    SwaggerModule.setup('docs', app, document, {
+    const swaggerOptions = {
       swaggerOptions: {
         persistAuthorization: true,
       },
-    });
+    };
+    SwaggerModule.setup('docs', app, document, swaggerOptions);
+    SwaggerModule.setup('api/docs', app, document, swaggerOptions);
   }
 }

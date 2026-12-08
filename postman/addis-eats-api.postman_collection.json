@@ -1,0 +1,254 @@
+{
+  "info": {
+    "name": "Addis Eats API - Day 65 Orders & Notifications",
+    "_postman_id": "a7d65e10-4b2c-4f9e-8b1a-addiseats0065",
+    "description": "Postman collection verifying order creation, idempotent duplicate triggers, status transitions, and uniform error responses.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "demo-local-key",
+      "type": "string"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "postman-order-idem-001",
+      "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "POST Create Order (201 Created)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201 Created', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('Order calculates totalSantim server-side and defaults to PENDING', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.id).to.be.a('number');",
+              "  pm.expect(body.status).to.eql('PENDING');",
+              "  pm.expect(body.totalSantim).to.eql(115000);",
+              "  pm.expect(body.lines).to.be.an('array').with.lengthOf(2);",
+              "  pm.collectionVariables.set('orderId', String(body.id));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-api-key",
+            "value": "{{apiKey}}"
+          },
+          {
+            "key": "x-request-id",
+            "value": "pm-req-create-001"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"restaurantId\": 1,\n  \"phone\": \"+251911223344\",\n  \"lines\": [\n    { \"dishId\": 1, \"quantity\": 2 },\n    { \"dishId\": 2, \"quantity\": 1 }\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        }
+      }
+    },
+    {
+      "name": "POST Duplicate Order Trigger (Idempotency Check)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201 Created on idempotent retry', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('Returns the same order ID without creating a duplicate order', function () {",
+              "  const body = pm.response.json();",
+              "  const expectedOrderId = Number(pm.collectionVariables.get('orderId'));",
+              "  pm.expect(body.id).to.eql(expectedOrderId);",
+              "  pm.expect(body.totalSantim).to.eql(115000);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-api-key",
+            "value": "{{apiKey}}"
+          },
+          {
+            "key": "x-request-id",
+            "value": "pm-req-duplicate-001"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"restaurantId\": 1,\n  \"phone\": \"+251911223344\",\n  \"lines\": [\n    { \"dishId\": 1, \"quantity\": 2 },\n    { \"dishId\": 2, \"quantity\": 1 }\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        }
+      }
+    },
+    {
+      "name": "PATCH Update Order Status (PENDING -> PREPARING)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('Order status transitioned to PREPARING', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql('PREPARING');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-api-key",
+            "value": "{{apiKey}}"
+          },
+          {
+            "key": "x-request-id",
+            "value": "pm-req-status-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"PREPARING\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders/{{orderId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders",
+            "{{orderId}}",
+            "status"
+          ]
+        }
+      }
+    },
+    {
+      "name": "POST Reject Client-Supplied Email & totalSantim (400 Bad Request)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400 Bad Request', function () {",
+              "  pm.response.to.have.status(400);",
+              "});",
+              "",
+              "pm.test('Error matches uniform 5-field contract', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.have.all.keys('statusCode', 'message', 'path', 'timestamp', 'requestId');",
+              "  pm.expect(body.statusCode).to.eql(400);",
+              "  pm.expect(body.requestId).to.eql('pm-req-invalid-001');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-api-key",
+            "value": "{{apiKey}}"
+          },
+          {
+            "key": "x-request-id",
+            "value": "pm-req-invalid-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"restaurantId\": 1,\n  \"phone\": \"+251911223344\",\n  \"email\": \"spoof@example.com\",\n  \"totalSantim\": 1,\n  \"lines\": [{ \"dishId\": 1, \"quantity\": 1 }]\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        }
+      }
+    }
+  ]
+}

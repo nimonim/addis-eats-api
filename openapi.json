@@ -230,7 +230,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "List of all orders returned."
+            "description": "List of all orders returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderResponseDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -240,12 +250,30 @@
         ],
         "summary": "List all placed orders",
         "tags": [
-          "orders"
+          "Orders"
         ]
       },
       "post": {
         "operationId": "OrdersController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key to prevent duplicate order creation on retries",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -258,7 +286,14 @@
         },
         "responses": {
           "201": {
-            "description": "Order created with server-calculated totalSantim."
+            "description": "Order created with server-calculated totalSantim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed (TeleBirr phone, nested lines, scheduled time, or disallowed fields)."
@@ -280,7 +315,7 @@
         ],
         "summary": "Create a new food delivery order",
         "tags": [
-          "orders"
+          "Orders"
         ]
       }
     },
@@ -300,7 +335,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Order found and returned."
+            "description": "Order found and returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Order ID must be a valid integer."
@@ -316,7 +358,7 @@
         ],
         "summary": "Get a single order by ID",
         "tags": [
-          "orders"
+          "Orders"
         ]
       }
     },
@@ -346,7 +388,14 @@
         },
         "responses": {
           "200": {
-            "description": "Order status successfully updated."
+            "description": "Order status successfully updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid order ID or status value."
@@ -365,7 +414,7 @@
         ],
         "summary": "Transition an order to a new delivery status",
         "tags": [
-          "orders"
+          "Orders"
         ]
       }
     },
@@ -385,7 +434,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Order successfully cancelled."
+            "description": "Order successfully cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Order ID must be a valid integer."
@@ -404,7 +460,7 @@
         ],
         "summary": "Cancel an active order if transition is permitted",
         "tags": [
-          "orders"
+          "Orders"
         ]
       }
     }
@@ -425,7 +481,7 @@
       "description": ""
     },
     {
-      "name": "orders",
+      "name": "Orders",
       "description": ""
     }
   ],
@@ -497,6 +553,122 @@
           "name",
           "priceSantim",
           "restaurantId"
+        ]
+      },
+      "OrderUserResponseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Almaz Tadesse"
+          },
+          "email": {
+            "type": "string",
+            "example": "almaz@example.et"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ]
+      },
+      "OrderLineResponseDto": {
+        "type": "object",
+        "properties": {
+          "dishId": {
+            "type": "number",
+            "example": 1
+          },
+          "dishName": {
+            "type": "string",
+            "example": "Doro Wat"
+          },
+          "unitPriceSantim": {
+            "type": "number",
+            "example": 45000
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2
+          },
+          "lineTotalSantim": {
+            "type": "number",
+            "example": 90000
+          }
+        },
+        "required": [
+          "dishId",
+          "dishName",
+          "unitPriceSantim",
+          "quantity",
+          "lineTotalSantim"
+        ]
+      },
+      "OrderResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1
+          },
+          "restaurantId": {
+            "type": "number",
+            "example": 1
+          },
+          "phone": {
+            "type": "string",
+            "example": "+251911223344"
+          },
+          "user": {
+            "$ref": "#/components/schemas/OrderUserResponseDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineResponseDto"
+            }
+          },
+          "totalSantim": {
+            "type": "number",
+            "example": 115000
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "PREPARING",
+              "ON_THE_WAY",
+              "DELIVERED",
+              "CANCELLED"
+            ],
+            "type": "string",
+            "example": "PENDING"
+          },
+          "isScheduled": {
+            "type": "boolean",
+            "example": false
+          },
+          "scheduledFor": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": null
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-08T03:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "restaurantId",
+          "phone",
+          "lines",
+          "totalSantim",
+          "status",
+          "isScheduled",
+          "scheduledFor",
+          "createdAt"
         ]
       },
       "OrderLineDto": {

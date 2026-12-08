@@ -6,4 +6,5 @@ export interface Restaurant {
   name: string;
   area: Area;
   isOpen: boolean;
+  ownerEmail?: string;
 }

@@ -1,0 +1,14 @@
+Addis Eats - Order Confirmed
+
+Selam {{customerName}},
+
+Your order #{{orderId}} from {{restaurantName}} (Delivery Area: {{deliveryArea}}) has been confirmed.
+
+Order Items:
+{{#each lines}}
+- {{this.quantity}}x {{this.name}}: {{formatEtb this.lineTotalSantim}}
+{{/each}}
+
+Total: {{formatEtb totalSantim}}
+
+Track your order: {{orderUrl}}

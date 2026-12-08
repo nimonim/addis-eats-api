@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Order #{{orderId}} Confirmed</title>
+  </head>
+  <body style="margin:0;padding:24px;background-color:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb;">
+      <tr>
+        <td style="padding:24px;background-color:#0f766e;color:#ffffff;">
+          <h1 style="margin:0;font-size:20px;">Addis Eats - Order Confirmed</h1>
+          <p style="margin:6px 0 0;font-size:14px;">Order #{{orderId}} &middot; {{restaurantName}}</p>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <p style="margin:0 0 12px;">Selam {{customerName}},</p>
+          <p style="margin:0 0 16px;">
+            Your order <strong>#{{orderId}}</strong> from <strong>{{restaurantName}}</strong>
+            for delivery in <strong>{{deliveryArea}}</strong> has been confirmed.
+          </p>
+
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;margin-bottom:16px;">
+            <thead>
+              <tr style="border-bottom:2px solid #e5e7eb;text-align:left;font-size:13px;color:#4b5563;">
+                <th>Qty</th>
+                <th>Dish</th>
+                <th style="text-align:right;">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{#each lines}}
+              <tr style="border-bottom:1px solid #f3f4f6;font-size:14px;">
+                <td>{{this.quantity}}x</td>
+                <td>{{this.name}}</td>
+                <td style="text-align:right;">{{formatEtb this.lineTotalSantim}}</td>
+              </tr>
+              {{/each}}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" style="padding-top:12px;font-weight:bold;">Total</td>
+                <td style="padding-top:12px;text-align:right;font-weight:bold;">{{formatEtb totalSantim}}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          <p style="margin:24px 0 0;">
+            <a href="{{orderUrl}}" style="display:inline-block;padding:12px 20px;background-color:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">
+              View Order #{{orderId}}
+            </a>
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

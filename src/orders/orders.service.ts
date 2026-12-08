@@ -8,6 +8,8 @@ import {
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
 import { DISH_REPOSITORY, DishRepository } from '../dishes/dishes.repository';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Restaurant } from '../restaurants/restaurant.types';
 import {
   RESTAURANT_REPOSITORY,
   RestaurantRepository,
@@ -18,8 +20,16 @@ import {
   Order,
   OrderLine,
   OrderStatus,
+  OrderUser,
 } from './order.types';
 import { ORDER_REPOSITORY, OrderRepository } from './orders.repository';
+
+const CUSTOMER_DIRECTORY: Record<string, OrderUser> = {
+  '+251911223344': { name: 'Almaz Tadesse', email: 'almaz@example.et' },
+  '0911223344': { name: 'Almaz Tadesse', email: 'almaz@example.et' },
+  '+251922334455': { name: 'Dawit Bekele', email: 'dawit@example.et' },
+  '0922334455': { name: 'Dawit Bekele', email: 'dawit@example.et' },
+};
 
 @Injectable()
 export class OrdersService {
@@ -32,6 +42,7 @@ export class OrdersService {
     private readonly restaurantRepository: RestaurantRepository,
     @Inject(DISH_REPOSITORY)
     private readonly dishRepository: DishRepository,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   findAll(): Order[] {
@@ -50,7 +61,20 @@ export class OrdersService {
     return order;
   }
 
-  create(dto: CreateOrderDto): Order {
+  create(dto: CreateOrderDto, idempotencyKey?: string): Order {
+    const trimmedKey = idempotencyKey?.trim();
+    if (trimmedKey) {
+      const existingByKey = this.orderRepository.byIdempotencyKey(trimmedKey);
+      if (existingByKey) {
+        this.logger.info(
+          { orderId: existingByKey.id, idempotencyKey: trimmedKey },
+          'Returning existing order for idempotency key',
+        );
+        this.notificationsService.orderPlaced(existingByKey);
+        return existingByKey;
+      }
+    }
+
     // 1. Check existence (404)
     const restaurant = this.restaurantRepository.byId(dto.restaurantId);
     if (!restaurant) {
@@ -108,6 +132,7 @@ export class OrdersService {
       id: nextId,
       restaurantId: restaurant.id,
       phone: dto.phone,
+      user: this.resolveOrderUser(dto.phone, restaurant),
       lines: resolvedLines,
       totalSantim,
       status: 'PENDING',
@@ -116,7 +141,7 @@ export class OrdersService {
       createdAt: new Date(),
     };
 
-    const saved = this.orderRepository.save(order);
+    const saved = this.orderRepository.save(order, trimmedKey || undefined);
     this.logger.info(
       {
         orderId: saved.id,
@@ -127,6 +152,10 @@ export class OrdersService {
       },
       'Created order',
     );
+
+    // Non-blocking notification out of the request path
+    this.notificationsService.orderPlaced(saved);
+
     return saved;
   }
 
@@ -149,6 +178,20 @@ export class OrdersService {
       { orderId: saved.id, fromStatus: previousStatus, toStatus: saved.status },
       'Updated order status',
     );
+
+    this.notificationsService.orderStatusChanged(saved, saved.status);
+
     return saved;
+  }
+
+  private resolveOrderUser(phone: string, restaurant: Restaurant): OrderUser {
+    const matched = CUSTOMER_DIRECTORY[phone];
+    if (matched) {
+      return matched;
+    }
+    return {
+      name: 'Addis Eats Customer',
+      email: restaurant.ownerEmail ?? 'customer@example.et',
+    };
   }
 }
