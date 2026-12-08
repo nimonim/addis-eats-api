@@ -1,0 +1,32 @@
+[
+  {
+    "customerPhone": "+251911223344",
+    "orderQuantity": 1,
+    "supportSubject": "Delivery ETA inquiry",
+    "supportMessage": "When will my delivery rider arrive in Bole?"
+  },
+  {
+    "customerPhone": "0911223344",
+    "orderQuantity": 2,
+    "supportSubject": "TeleBirr payment confirmation",
+    "supportMessage": "Checking my TeleBirr payment receipt for this order."
+  },
+  {
+    "customerPhone": "+251911223344",
+    "orderQuantity": 3,
+    "supportSubject": "Missing injera side item",
+    "supportMessage": "Please verify all dish items are packed for my order."
+  },
+  {
+    "customerPhone": "0911223344",
+    "orderQuantity": 4,
+    "supportSubject": "Late rider update",
+    "supportMessage": "My delivery looks late near Kazanchis."
+  },
+  {
+    "customerPhone": "+251911223344",
+    "orderQuantity": 2,
+    "supportSubject": "General menu question",
+    "supportMessage": "Do you offer fasting combos on Fridays?"
+  }
+]

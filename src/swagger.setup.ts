@@ -10,9 +10,13 @@ export function setupSwagger(app: INestApplication): void {
       'Food delivery for Addis Ababa. Money is in santim; phone numbers are TeleBirr format.',
     )
     .setVersion('1.0')
+    .addTag('auth')
     .addTag('restaurants')
     .addTag('dishes')
     .addTag('Orders')
+    .addTag('support-messages')
+    .addTag('health')
+    .addBearerAuth()
     .addApiKey(
       {
         type: 'apiKey',

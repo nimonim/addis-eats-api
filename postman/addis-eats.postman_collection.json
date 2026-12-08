@@ -1,0 +1,1826 @@
+{
+  "info": {
+    "name": "Addis Eats API - Day 69 Automated Suite",
+    "_postman_id": "d69a4b2c-1e3f-4a5b-9c8d-addiseats0069",
+    "description": "End-to-end API, RBAC, security attack, and async workflow suite for Addis Eats API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response hides x-powered-by security header', function () {",
+          "  pm.expect(pm.response.headers.has('x-powered-by')).to.be.false;",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Setup",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Health check responds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Health check reports ok status', function () {",
+                  "  pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Log in as customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer login succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Customer login returns accessToken and refreshToken', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.refreshToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.role).to.eql('customer');",
+                  "  pm.environment.set('accessToken', body.accessToken);",
+                  "  pm.environment.set('refreshToken', body.refreshToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Log in as staff",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Staff login succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Staff login persists staffToken to environment', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.role).to.eql('staff');",
+                  "  pm.environment.set('staffToken', body.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 Restaurants",
+      "item": [
+        {
+          "name": "List restaurants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List restaurants succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Restaurants list contains seeded open and closed entries', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.be.an('array').and.not.empty;",
+                  "  const open = body.find((r) => r.isOpen === true);",
+                  "  const closed = body.find((r) => r.isOpen === false);",
+                  "  pm.expect(open).to.be.an(\"object\");",
+                  "  pm.expect(closed).to.be.an(\"object\");",
+                  "  pm.environment.set('openRestaurantId', String(open.id));",
+                  "  pm.environment.set('closedRestaurantId', String(closed.id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "restaurants"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List dishes for open restaurant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List dishes for open restaurant succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Dishes list provides a valid dish ID and santim price', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.be.an('array').and.not.empty;",
+                  "  pm.expect(Number.isInteger(body[0].priceSantim)).to.be.true;",
+                  "  pm.environment.set('openDishId', String(body[0].id));",
+                  "  pm.environment.set('openDishPriceSantim', String(body[0].priceSantim));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes?restaurantId={{openRestaurantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dishes"
+              ],
+              "query": [
+                {
+                  "key": "restaurantId",
+                  "value": "{{openRestaurantId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get one restaurant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Get single restaurant succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returned restaurant matches requested ID', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.id).to.eql(Number(pm.environment.get('openRestaurantId')));",
+                  "  pm.expect(body.name).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants/{{openRestaurantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "restaurants",
+                "{{openRestaurantId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get one - not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing restaurant lookup returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Missing restaurant lookup returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "restaurants",
+                "999999"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Orders",
+      "item": [
+        {
+          "name": "Place an order",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const phone = pm.iterationData.get('customerPhone') || '+251911223344';",
+                  "const qty = Number(pm.iterationData.get('orderQuantity') || 2);",
+                  "pm.variables.set('iterPhone', phone);",
+                  "pm.variables.set('iterQuantity', String(qty));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Place order succeeds with HTTP 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Order persists orderId and calculates integer totalSantim', function () {",
+                  "  const body = pm.response.json();",
+                  "  const unitPrice = Number(pm.environment.get('openDishPriceSantim'));",
+                  "  const qty = Number(pm.variables.get('iterQuantity'));",
+                  "  pm.expect(Number.isInteger(body.totalSantim)).to.be.true;",
+                  "  pm.expect(body.totalSantim).to.eql(unitPrice * qty);",
+                  "  pm.expect(body.status).to.eql('PENDING');",
+                  "  pm.environment.set('orderId', String(body.id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"{{iterPhone}}\",\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": {{iterQuantity}} }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get my order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Get own order succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returned order matches saved orderId', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.id).to.eql(Number(pm.environment.get('orderId')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List my orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List my orders succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Own orders list includes the created order', function () {",
+                  "  const body = pm.response.json();",
+                  "  const targetId = Number(pm.environment.get('orderId'));",
+                  "  pm.expect(body).to.be.an('array');",
+                  "  pm.expect(body.some((o) => o.id === targetId)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancel while PENDING",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cancelling own PENDING order succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Order status transitions to CANCELLED', function () {",
+                  "  pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reject order for closed restaurant (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Closed restaurant order returns HTTP 409', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('Closed restaurant order returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(409);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{closedRestaurantId}},\n  \"phone\": \"+251911223344\",\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": 1 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Access Control",
+      "item": [
+        {
+          "name": "List dishes for closed restaurant (setup dish)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List dishes for closed restaurant succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Extracts dish ID from closed restaurant for cross-menu validation test', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.be.an('array').and.not.empty;",
+                  "  pm.environment.set('closedDishId', String(body[0].id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes?restaurantId={{closedRestaurantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dishes"
+              ],
+              "query": [
+                {
+                  "key": "restaurantId",
+                  "value": "{{closedRestaurantId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Staff places an order (setup stranger order)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Staff order creation succeeds with HTTP 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Saves strangerOrderId for cross-user access control checks', function () {",
+                  "  pm.environment.set('strangerOrderId', String(pm.response.json().id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251922334455\",\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": 1 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Read a stranger's order (404 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reading another customer order returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Reading another customer order returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{strangerOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{strangerOrderId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete as a customer (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer deleting another user order returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Customer deleting another user order returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{strangerOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{strangerOrderId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create restaurant as customer (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer creating a restaurant returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Customer creating a restaurant returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "restaurants"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Unauthorized Kitchen\",\n  \"area\": \"Bole\",\n  \"isOpen\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Security",
+      "item": [
+        {
+          "name": "Register probe customer for enumeration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const probeEmail = 'probe-' + pm.variables.replaceIn('{{$guid}}') + '@example.et';",
+                  "pm.environment.set('probeEmail', probeEmail);",
+                  "pm.environment.set('probePassword', 'ProbePass123!');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Probe customer registration succeeds with HTTP 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Probe User\",\n  \"email\": \"{{probeEmail}}\",\n  \"phone\": \"+251933445566\",\n  \"password\": \"{{probePassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Log in as probe customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Probe login succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Initializes enumeration loop variables', function () {",
+                  "  pm.environment.set('probeToken', pm.response.json().accessToken);",
+                  "  pm.environment.set('enumOrderId', '1');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{probeEmail}}\",\n  \"password\": \"{{probePassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Enumerate orders 1..50 (loop asserting 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Order enumeration probe returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Order enumeration probe returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});",
+                  "const current = Number(pm.environment.get('enumOrderId') || '1');",
+                  "if (current < 50) {",
+                  "  pm.environment.set('enumOrderId', String(current + 1));",
+                  "  postman.setNextRequest('Enumerate orders 1..50 (loop asserting 404)');",
+                  "} else {",
+                  "  pm.environment.set('enumOrderId', '1');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{enumOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{enumOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{probeToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Register with roles [\"staff\"] (expects 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Privilege escalation via roles field returns HTTP 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Privilege escalation via roles field returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(400);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Escalation Attempt\",\n  \"email\": \"escalate-{{$guid}}@example.et\",\n  \"phone\": \"+251944556677\",\n  \"password\": \"StrongPassword123!\",\n  \"roles\": [\n    \"staff\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Register with invalid TeleBirr phone (expects 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid TeleBirr registration phone returns HTTP 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Invalid TeleBirr registration phone returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(400);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad Phone\",\n  \"email\": \"badphone-{{$guid}}@example.et\",\n  \"phone\": \"0711223344\",\n  \"password\": \"StrongPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Six wrong logins (expects 429 + Retry-After header)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.environment.get('loginAttempt') || '1');",
+                  "if (attempt === 1) {",
+                  "  pm.environment.set('bruteEmail', 'bruteforce-' + pm.variables.replaceIn('{{$guid}}') + '@example.et');",
+                  "}",
+                  "pm.environment.set('loginAttempt', String(attempt));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.environment.get('loginAttempt') || '1');",
+                  "if (attempt < 6) {",
+                  "  pm.test('Wrong login attempt ' + attempt + ' is rejected with HTTP 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "  });",
+                  "  pm.environment.set('loginAttempt', String(attempt + 1));",
+                  "  postman.setNextRequest('Six wrong logins (expects 429 + Retry-After header)');",
+                  "} else {",
+                  "  pm.environment.set('loginAttempt', '1');",
+                  "  pm.test('Sixth wrong login triggers HTTP 429 Too Many Requests', function () {",
+                  "    pm.response.to.have.status(429);",
+                  "  });",
+                  "  pm.test('429 response includes Retry-After header and standard error shape', function () {",
+                  "    pm.expect(pm.response.headers.has('Retry-After')).to.be.true;",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "    pm.expect(body.statusCode).to.eql(429);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{bruteEmail}}\",\n  \"password\": \"WrongPassword!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "5 MB payload body (expects 413)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const chunk = 'A'.repeat(5 * 1024 * 1024);",
+                  "const payload = JSON.stringify({",
+                  "  restaurantId: Number(pm.environment.get(\"openRestaurantId\")),",
+                  "  phone: \"+251911223344\",",
+                  "  lines: [{ dishId: Number(pm.environment.get(\"openDishId\")), quantity: 1 }],",
+                  "  padding: chunk",
+                  "});",
+                  "pm.variables.set('largePayload', payload);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Oversized 5 MB payload returns HTTP 413', function () {",
+                  "  pm.response.to.have.status(413);",
+                  "});",
+                  "pm.test('Oversized 5 MB payload returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(413);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{largePayload}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE order as customer (expects 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer DELETE attack on order returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Customer DELETE attack on order returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{strangerOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{strangerOrderId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "No Authorization header (expects 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthenticated order access returns HTTP 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Unauthenticated order access returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(401);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Expired token (expects 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expired JWT access attempt returns HTTP 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Expired JWT access attempt returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(401);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsImV4cCI6MTAwMDAwMH0.invalid-signature",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /docs in production mode (expects 404)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.environment.get('baseUrl') || '';",
+                  "const root = base.replace(/\\/api\\/v1\\/?$/, '');",
+                  "pm.variables.set('serverRoot', root);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Swagger /docs disabled in production returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Swagger /docs disabled in production returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{serverRoot}}/docs",
+              "host": [
+                "{{serverRoot}}"
+              ],
+              "path": [
+                "docs"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "OPTIONS from unauthorized origin (expects refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthorized CORS origin preflight returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Unauthorized CORS origin preflight returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});",
+                  "pm.test('Unauthorized origin does not receive Access-Control-Allow-Origin', function () {",
+                  "  pm.expect(pm.response.headers.has('access-control-allow-origin')).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              },
+              {
+                "key": "Origin",
+                "value": "https://evil-attacker.example"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "POST"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Force 500 error (asserts no stack trace in response)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unhandled 500 error returns HTTP 500', function () {",
+                  "  pm.response.to.have.status(500);",
+                  "});",
+                  "pm.test('Unhandled 500 error returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(500);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});",
+                  "pm.test('500 response masks internal message and stack trace', function () {",
+                  "  const text = pm.response.text();",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.message).to.eql('Internal server error');",
+                  "  pm.expect(text).to.not.include('Simulated unhandled');",
+                  "  pm.expect(text).to.not.include('at HealthController');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health/boom",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "boom"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Dish not on restaurant menu (expects 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cross-restaurant dish reference returns HTTP 422', function () {",
+                  "  pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test('Cross-restaurant dish reference returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(422);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251911223344\",\n  \"lines\": [\n    { \"dishId\": {{closedDishId}}, \"quantity\": 1 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject client-supplied totalSantim (expects 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Client-supplied totalSantim field returns HTTP 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Client-supplied totalSantim field returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(400);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251911223344\",\n  \"totalSantim\": 1,\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": 1 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Async",
+      "item": [
+        {
+          "name": "POST /support-messages (expects 201, category null)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const subject = pm.iterationData.get('supportSubject') || 'Late delivery question';",
+                  "const message = pm.iterationData.get('supportMessage') || 'My delivery rider has not arrived near Bole.';",
+                  "pm.variables.set('iterSupportSubject', subject);",
+                  "pm.variables.set('iterSupportMessage', message);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Support message submission succeeds immediately with HTTP 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Support message initially returns category null', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.category).to.be.null;",
+                  "  pm.environment.set('messageId', String(body.id));",
+                  "  pm.environment.set('supportPollStart', String(Date.now()));",
+                  "  pm.environment.set('supportPollCount', '0');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/support-messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "support-messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"{{iterSupportSubject}}\",\n  \"message\": \"{{iterSupportMessage}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /support-messages/{{messageId}} (poll until categorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Support message polling endpoint returns HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "const startedAt = Number(pm.environment.get('supportPollStart') || Date.now());",
+                  "const pollCount = Number(pm.environment.get('supportPollCount') || '0') + 1;",
+                  "pm.environment.set('supportPollCount', String(pollCount));",
+                  "if (body.category === null) {",
+                  "  const elapsed = Date.now() - startedAt;",
+                  "  if (elapsed < 5000 && pollCount < 100) {",
+                  "    postman.setNextRequest('GET /support-messages/{{messageId}} (poll until categorized)');",
+                  "  } else {",
+                  "    pm.test('Support message categorized within timeout window', function () {",
+                  "      pm.expect(body.category).to.not.be.null;",
+                  "    });",
+                  "  }",
+                  "} else {",
+                  "  pm.test('Support message category populated asynchronously', function () {",
+                  "    pm.expect(body.category).to.be.oneOf(['DELIVERY', 'PAYMENT', 'ORDER_ISSUE', 'GENERAL']);",
+                  "    pm.expect(body.categorizedAt).to.be.a('string');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/support-messages/{{messageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "support-messages",
+                "{{messageId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

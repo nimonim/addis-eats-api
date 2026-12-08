@@ -37,6 +37,18 @@ function isStringArray(value: unknown): value is string[] {
   );
 }
 
+function isPayloadTooLargeError(exception: unknown): boolean {
+  if (typeof exception !== 'object' || exception === null) {
+    return false;
+  }
+  const err = exception as Record<string, unknown>;
+  return (
+    err.status === HttpStatus.PAYLOAD_TOO_LARGE ||
+    err.statusCode === HttpStatus.PAYLOAD_TOO_LARGE ||
+    err.type === 'entity.too.large'
+  );
+}
+
 function extractHttpExceptionMessage(
   exception: HttpException,
 ): string | string[] {
@@ -110,6 +122,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return {
         statusCode,
         message: extractHttpExceptionMessage(exception),
+      };
+    }
+
+    if (isPayloadTooLargeError(exception)) {
+      return {
+        statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+        message: 'Request entity too large',
       };
     }
 

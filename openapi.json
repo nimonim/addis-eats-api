@@ -1,7 +1,86 @@
 {
   "openapi": "3.0.0",
   "paths": {
-    "/api/restaurants": {
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "AuthController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Customer registered successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (e.g. disallowed roles field or invalid phone)."
+          },
+          "409": {
+            "description": "Email is already registered."
+          }
+        },
+        "summary": "Register a new customer account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "AuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JWT access and refresh tokens returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed for login payload."
+          },
+          "401": {
+            "description": "Invalid email or password."
+          },
+          "429": {
+            "description": "Too many failed login attempts; check Retry-After header."
+          }
+        },
+        "summary": "Authenticate with email and password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/restaurants": {
       "get": {
         "operationId": "RestaurantsController_findAll",
         "parameters": [
@@ -24,11 +103,17 @@
         "responses": {
           "200": {
             "description": "List of matching restaurants returned."
+          },
+          "401": {
+            "description": "Authentication required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "List all restaurants, optionally filtered by area",
@@ -55,31 +140,46 @@
           },
           "400": {
             "description": "Validation failed for restaurant payload."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Staff role required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
-        "summary": "Create a new restaurant",
+        "summary": "Create a new restaurant (staff only)",
         "tags": [
           "restaurants"
         ]
       }
     },
-    "/api/restaurants/open": {
+    "/api/v1/restaurants/open": {
       "get": {
         "operationId": "RestaurantsController_findOpen",
         "parameters": [],
         "responses": {
           "200": {
             "description": "List of open restaurants returned."
+          },
+          "401": {
+            "description": "Authentication required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "List all currently open restaurants",
@@ -88,7 +188,7 @@
         ]
       }
     },
-    "/api/restaurants/{id}": {
+    "/api/v1/restaurants/{id}": {
       "get": {
         "operationId": "RestaurantsController_findOne",
         "parameters": [
@@ -109,6 +209,9 @@
           "400": {
             "description": "Restaurant ID must be a valid integer."
           },
+          "401": {
+            "description": "Authentication required."
+          },
           "404": {
             "description": "Restaurant with the given ID was not found."
           }
@@ -116,6 +219,9 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "Get a single restaurant by ID",
@@ -124,7 +230,7 @@
         ]
       }
     },
-    "/api/dishes": {
+    "/api/v1/dishes": {
       "get": {
         "operationId": "DishesController_findAll",
         "parameters": [
@@ -144,11 +250,17 @@
           },
           "400": {
             "description": "restaurantId query parameter must be an integer."
+          },
+          "401": {
+            "description": "Authentication required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "List all dishes, optionally filtered by restaurant ID",
@@ -175,20 +287,29 @@
           },
           "400": {
             "description": "Validation failed or referenced restaurantId does not exist."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Staff role required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
-        "summary": "Create a new dish for a restaurant",
+        "summary": "Create a new dish for a restaurant (staff only)",
         "tags": [
           "dishes"
         ]
       }
     },
-    "/api/dishes/{id}": {
+    "/api/v1/dishes/{id}": {
       "get": {
         "operationId": "DishesController_findOne",
         "parameters": [
@@ -209,6 +330,9 @@
           "400": {
             "description": "Dish ID must be a valid integer."
           },
+          "401": {
+            "description": "Authentication required."
+          },
           "404": {
             "description": "Dish with the given ID was not found."
           }
@@ -216,6 +340,9 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "Get a single dish by ID",
@@ -224,13 +351,13 @@
         ]
       }
     },
-    "/api/orders": {
+    "/api/v1/orders": {
       "get": {
         "operationId": "OrdersController_findAll",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "List of all orders returned.",
+            "description": "List of orders returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -241,14 +368,20 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required."
           }
         },
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
-        "summary": "List all placed orders",
+        "summary": "List orders visible to the authenticated user",
         "tags": [
           "Orders"
         ]
@@ -298,6 +431,9 @@
           "400": {
             "description": "Validation failed (TeleBirr phone, nested lines, scheduled time, or disallowed fields)."
           },
+          "401": {
+            "description": "Authentication required."
+          },
           "404": {
             "description": "Referenced restaurant does not exist."
           },
@@ -311,6 +447,9 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "Create a new food delivery order",
@@ -319,7 +458,7 @@
         ]
       }
     },
-    "/api/orders/{id}": {
+    "/api/v1/orders/{id}": {
       "get": {
         "operationId": "OrdersController_findOne",
         "parameters": [
@@ -347,6 +486,9 @@
           "400": {
             "description": "Order ID must be a valid integer."
           },
+          "401": {
+            "description": "Authentication required."
+          },
           "404": {
             "description": "Order with the given ID was not found."
           }
@@ -354,15 +496,71 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "Get a single order by ID",
         "tags": [
           "Orders"
         ]
+      },
+      "delete": {
+        "operationId": "OrdersController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order cancelled successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Order ID must be a valid integer."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Customers cannot delete non-owned or non-pending orders."
+          },
+          "404": {
+            "description": "Order with the given ID was not found."
+          },
+          "409": {
+            "description": "Order cannot be cancelled from its current status."
+          }
+        },
+        "security": [
+          {
+            "x-api-key": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel a PENDING order as owner, or delete/cancel as staff",
+        "tags": [
+          "Orders"
+        ]
       }
     },
-    "/api/orders/{id}/status": {
+    "/api/v1/orders/{id}/status": {
       "patch": {
         "operationId": "OrdersController_updateStatus",
         "parameters": [
@@ -400,6 +598,12 @@
           "400": {
             "description": "Invalid order ID or status value."
           },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Staff role required."
+          },
           "404": {
             "description": "Order with the given ID was not found."
           },
@@ -410,15 +614,18 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
-        "summary": "Transition an order to a new delivery status",
+        "summary": "Transition an order to a new delivery status (staff only)",
         "tags": [
           "Orders"
         ]
       }
     },
-    "/api/orders/{id}/cancel": {
+    "/api/v1/orders/{id}/cancel": {
       "post": {
         "operationId": "OrdersController_cancel",
         "parameters": [
@@ -446,6 +653,9 @@
           "400": {
             "description": "Order ID must be a valid integer."
           },
+          "401": {
+            "description": "Authentication required."
+          },
           "404": {
             "description": "Order with the given ID was not found."
           },
@@ -456,11 +666,101 @@
         "security": [
           {
             "x-api-key": []
+          },
+          {
+            "bearer": []
           }
         ],
         "summary": "Cancel an active order if transition is permitted",
         "tags": [
           "Orders"
+        ]
+      }
+    },
+    "/api/v1/support-messages": {
+      "post": {
+        "operationId": "SupportMessagesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupportMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Support message accepted with initial category null."
+          },
+          "400": {
+            "description": "Validation failed for support message."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submit a customer support message for async categorization",
+        "tags": [
+          "support-messages"
+        ]
+      }
+    },
+    "/api/v1/support-messages/{id}": {
+      "get": {
+        "operationId": "SupportMessagesController_findOne",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Support message found and returned."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Support message not found."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retrieve a support message and its category status",
+        "tags": [
+          "support-messages"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "HealthController_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Service is healthy."
+          }
+        },
+        "summary": "Health check endpoint",
+        "tags": [
+          "health"
         ]
       }
     }
@@ -473,6 +773,10 @@
   },
   "tags": [
     {
+      "name": "auth",
+      "description": ""
+    },
+    {
       "name": "restaurants",
       "description": ""
     },
@@ -483,11 +787,24 @@
     {
       "name": "Orders",
       "description": ""
+    },
+    {
+      "name": "support-messages",
+      "description": ""
+    },
+    {
+      "name": "health",
+      "description": ""
     }
   ],
   "servers": [],
   "components": {
     "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
       "x-api-key": {
         "type": "apiKey",
         "in": "header",
@@ -495,6 +812,119 @@
       }
     },
     "schemas": {
+      "RegisterDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Customer full name (2 to 80 characters).",
+            "example": "Abebe Bikila",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "email": {
+            "type": "string",
+            "description": "Customer email address.",
+            "example": "abebe@example.et",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Customer TeleBirr phone number.",
+            "example": "+251911223344"
+          },
+          "password": {
+            "type": "string",
+            "description": "Account password (minimum 8 characters).",
+            "example": "StrongPass123!",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "phone",
+          "password"
+        ]
+      },
+      "AuthUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Almaz Tadesse"
+          },
+          "email": {
+            "type": "string",
+            "example": "almaz@example.et"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+251911223344"
+          },
+          "role": {
+            "enum": [
+              "customer",
+              "staff"
+            ],
+            "type": "string",
+            "example": "customer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "role"
+        ]
+      },
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Registered account email address.",
+            "example": "almaz@example.et",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Account password.",
+            "example": "CustomerPass123!",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "AuthResponseDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "refreshToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUserDto"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "user"
+        ]
+      },
       "CreateRestaurantDto": {
         "type": "object",
         "properties": {
@@ -608,6 +1038,10 @@
         "type": "object",
         "properties": {
           "id": {
+            "type": "number",
+            "example": 1
+          },
+          "userId": {
             "type": "number",
             "example": 1
           },
@@ -762,6 +1196,35 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "CreateSupportMessageDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Optional related order ID.",
+            "example": 1,
+            "minimum": 1
+          },
+          "subject": {
+            "type": "string",
+            "description": "Brief subject of the support request.",
+            "example": "Late delivery question",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed support message body.",
+            "example": "My delivery rider has not arrived yet near Bole.",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "subject",
+          "message"
         ]
       }
     }

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   DishNotOnMenuError,
@@ -14,6 +14,7 @@ import {
   RESTAURANT_REPOSITORY,
   RestaurantRepository,
 } from '../restaurants/restaurants.repository';
+import { AuthenticatedUser } from '../users/user.types';
 import { CreateOrderDto } from './dto/create-order.dto';
 import {
   ORDER_TRANSITIONS,
@@ -45,23 +46,42 @@ export class OrdersService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
-  findAll(): Order[] {
-    const orders = this.orderRepository.all();
-    this.logger.info({ count: orders.length }, 'Fetched orders');
-    return orders;
+  findAll(currentUser?: AuthenticatedUser): Order[] {
+    const allOrders = this.orderRepository.all();
+    const visible =
+      currentUser && currentUser.role === 'customer'
+        ? allOrders.filter((order) => order.userId === currentUser.id)
+        : allOrders;
+    this.logger.info({ count: visible.length }, 'Fetched orders');
+    return visible;
   }
 
-  findOne(id: number): Order {
+  findOne(id: number, currentUser?: AuthenticatedUser): Order {
     const order = this.orderRepository.byId(id);
     if (!order) {
       this.logger.warn({ orderId: id }, 'Order not found');
+      throw new OrderNotFoundError(id);
+    }
+    if (
+      currentUser &&
+      currentUser.role === 'customer' &&
+      order.userId !== currentUser.id
+    ) {
+      this.logger.warn(
+        { orderId: id, requesterId: currentUser.id },
+        'Masked cross-customer order read as 404',
+      );
       throw new OrderNotFoundError(id);
     }
     this.logger.info({ orderId: order.id }, 'Fetched order');
     return order;
   }
 
-  create(dto: CreateOrderDto, idempotencyKey?: string): Order {
+  create(
+    dto: CreateOrderDto,
+    idempotencyKey?: string,
+    currentUser?: AuthenticatedUser,
+  ): Order {
     const trimmedKey = idempotencyKey?.trim();
     if (trimmedKey) {
       const existingByKey = this.orderRepository.byIdempotencyKey(trimmedKey);
@@ -130,9 +150,10 @@ export class OrdersService {
     const isScheduled = dto.isScheduled ?? false;
     const order: Order = {
       id: nextId,
+      userId: currentUser?.id,
       restaurantId: restaurant.id,
       phone: dto.phone,
-      user: this.resolveOrderUser(dto.phone, restaurant),
+      user: this.resolveOrderUser(dto.phone, restaurant, currentUser),
       lines: resolvedLines,
       totalSantim,
       status: 'PENDING',
@@ -153,14 +174,17 @@ export class OrdersService {
       'Created order',
     );
 
-    // Non-blocking notification out of the request path
     this.notificationsService.orderPlaced(saved);
 
     return saved;
   }
 
-  updateStatus(id: number, nextStatus: OrderStatus): Order {
-    const order = this.findOne(id);
+  updateStatus(
+    id: number,
+    nextStatus: OrderStatus,
+    currentUser?: AuthenticatedUser,
+  ): Order {
+    const order = this.findOne(id, currentUser);
     const previousStatus = order.status;
     const allowedTransitions = ORDER_TRANSITIONS[previousStatus];
 
@@ -184,7 +208,43 @@ export class OrdersService {
     return saved;
   }
 
-  private resolveOrderUser(phone: string, restaurant: Restaurant): OrderUser {
+  deleteOrCancel(id: number, currentUser?: AuthenticatedUser): Order {
+    const order = this.orderRepository.byId(id);
+    if (!order) {
+      this.logger.warn({ orderId: id }, 'Order not found for delete');
+      throw new OrderNotFoundError(id);
+    }
+
+    if (currentUser && currentUser.role === 'customer') {
+      if (order.userId !== currentUser.id) {
+        this.logger.warn(
+          { orderId: id, requesterId: currentUser.id },
+          'Customer forbidden from deleting another user order',
+        );
+        throw new ForbiddenException('Customers cannot delete this order');
+      }
+      if (order.status !== 'PENDING') {
+        this.logger.warn(
+          { orderId: id, status: order.status },
+          'Customer forbidden from deleting non-PENDING order',
+        );
+        throw new ForbiddenException(
+          'Customers can only cancel orders while PENDING',
+        );
+      }
+    }
+
+    return this.updateStatus(id, 'CANCELLED', currentUser);
+  }
+
+  private resolveOrderUser(
+    phone: string,
+    restaurant: Restaurant,
+    currentUser?: AuthenticatedUser,
+  ): OrderUser {
+    if (currentUser) {
+      return { name: currentUser.name, email: currentUser.email };
+    }
     const matched = CUSTOMER_DIRECTORY[phone];
     if (matched) {
       return matched;

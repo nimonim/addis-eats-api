@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -12,8 +13,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -21,8 +24,12 @@ import {
   ApiParam,
   ApiSecurity,
   ApiTags,
+  ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { AuthenticatedUser } from '../users/user.types';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
@@ -30,19 +37,21 @@ import { Order } from './order.types';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
+@ApiBearerAuth()
 @ApiSecurity('x-api-key')
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List all placed orders' })
+  @ApiOperation({ summary: 'List orders visible to the authenticated user' })
   @ApiOkResponse({
-    description: 'List of all orders returned.',
+    description: 'List of orders returned.',
     type: [OrderResponseDto],
   })
-  findAll(): Order[] {
-    return this.ordersService.findAll();
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  findAll(@CurrentUser() user: AuthenticatedUser): Order[] {
+    return this.ordersService.findAll(user);
   }
 
   @Get(':id')
@@ -53,9 +62,13 @@ export class OrdersController {
     type: OrderResponseDto,
   })
   @ApiBadRequestResponse({ description: 'Order ID must be a valid integer.' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
   @ApiNotFoundResponse({ description: 'Order with the given ID was not found.' })
-  findOne(@Param('id', ParseIntPipe) id: number): Order {
-    return this.ordersService.findOne(id);
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Order {
+    return this.ordersService.findOne(id, user);
   }
 
   @Post()
@@ -64,7 +77,8 @@ export class OrdersController {
   @ApiHeader({
     name: 'Idempotency-Key',
     required: false,
-    description: 'Optional idempotency key to prevent duplicate order creation on retries',
+    description:
+      'Optional idempotency key to prevent duplicate order creation on retries',
   })
   @ApiCreatedResponse({
     description: 'Order created with server-calculated totalSantim.',
@@ -74,6 +88,7 @@ export class OrdersController {
     description:
       'Validation failed (TeleBirr phone, nested lines, scheduled time, or disallowed fields).',
   })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
   @ApiNotFoundResponse({ description: 'Referenced restaurant does not exist.' })
   @ApiConflictResponse({ description: 'Referenced restaurant is currently closed.' })
   @ApiUnprocessableEntityResponse({
@@ -81,26 +96,31 @@ export class OrdersController {
   })
   create(
     @Body() dto: CreateOrderDto,
+    @CurrentUser() user: AuthenticatedUser,
     @Headers('idempotency-key') idempotencyKey?: string,
   ): Order {
-    return this.ordersService.create(dto, idempotencyKey);
+    return this.ordersService.create(dto, idempotencyKey, user);
   }
 
   @Patch(':id/status')
-  @ApiOperation({ summary: 'Transition an order to a new delivery status' })
+  @Roles('staff')
+  @ApiOperation({ summary: 'Transition an order to a new delivery status (staff only)' })
   @ApiParam({ name: 'id', type: Number, example: 1 })
   @ApiOkResponse({
     description: 'Order status successfully updated.',
     type: OrderResponseDto,
   })
   @ApiBadRequestResponse({ description: 'Invalid order ID or status value.' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  @ApiForbiddenResponse({ description: 'Staff role required.' })
   @ApiNotFoundResponse({ description: 'Order with the given ID was not found.' })
   @ApiConflictResponse({ description: 'Requested status transition is not permitted.' })
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateOrderStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Order {
-    return this.ordersService.updateStatus(id, dto.status);
+    return this.ordersService.updateStatus(id, dto.status, user);
   }
 
   @Post(':id/cancel')
@@ -112,9 +132,33 @@ export class OrdersController {
     type: OrderResponseDto,
   })
   @ApiBadRequestResponse({ description: 'Order ID must be a valid integer.' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
   @ApiNotFoundResponse({ description: 'Order with the given ID was not found.' })
   @ApiConflictResponse({ description: 'Order cannot be cancelled from its current status.' })
-  cancel(@Param('id', ParseIntPipe) id: number): Order {
-    return this.ordersService.updateStatus(id, 'CANCELLED');
+  cancel(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Order {
+    return this.ordersService.updateStatus(id, 'CANCELLED', user);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel a PENDING order as owner, or delete/cancel as staff' })
+  @ApiParam({ name: 'id', type: Number, example: 1 })
+  @ApiOkResponse({
+    description: 'Order cancelled successfully.',
+    type: OrderResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Order ID must be a valid integer.' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  @ApiForbiddenResponse({ description: 'Customers cannot delete non-owned or non-pending orders.' })
+  @ApiNotFoundResponse({ description: 'Order with the given ID was not found.' })
+  @ApiConflictResponse({ description: 'Order cannot be cancelled from its current status.' })
+  remove(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Order {
+    return this.ordersService.deleteOrCancel(id, user);
   }
 }

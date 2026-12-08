@@ -30,6 +30,9 @@ export class OrderResponseDto {
   @ApiProperty({ example: 1 })
   id!: number;
 
+  @ApiProperty({ example: 1, required: false })
+  userId?: number;
+
   @ApiProperty({ example: 1 })
   restaurantId!: number;
 
