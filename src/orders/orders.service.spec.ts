@@ -1,7 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import {
-  InvalidTransitionError,
   OrderDeletionForbiddenError,
   OrderNotFoundError,
   RestaurantClosedError,
@@ -36,6 +35,7 @@ describe('OrdersService', () => {
     email: 'almaz@example.et',
     phone: '+251911223344',
     role: 'customer',
+    roles: ['customer'],
   };
 
   const customer2: AuthenticatedUser = {
@@ -44,6 +44,7 @@ describe('OrdersService', () => {
     email: 'dawit@example.et',
     phone: '+251922334455',
     role: 'customer',
+    roles: ['customer'],
   };
 
   beforeEach(() => {
@@ -149,7 +150,7 @@ describe('OrdersService', () => {
       OrderDeletionForbiddenError,
     );
     expect(() => service.updateStatus(order.id, 'DELIVERED')).toThrow(
-      InvalidTransitionError,
+      ConflictException,
     );
 
     const preparing = service.updateStatus(order.id, 'PREPARING');

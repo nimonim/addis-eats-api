@@ -1,7 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
-  InvalidTransitionError,
   OrderDeletionForbiddenError,
   OrderNotFoundError,
   RestaurantClosedError,
@@ -18,13 +17,13 @@ import {
 import { AuthenticatedUser } from '../users/user.types';
 import { CreateOrderDto } from './dto/create-order.dto';
 import {
-  ORDER_TRANSITIONS,
   Order,
   OrderLine,
   OrderStatus,
   OrderUser,
 } from './order.types';
 import { ORDER_REPOSITORY, OrderRepository } from './orders.repository';
+import { assertCanTransition } from './transitions';
 
 const CUSTOMER_DIRECTORY: Record<string, OrderUser> = {
   '+251911223344': { name: 'Almaz Tadesse', email: 'almaz@example.et' },
@@ -199,15 +198,12 @@ export class OrdersService {
   ): Order {
     const order = this.findOne(id, currentUser);
     const previousStatus = order.status;
-    const allowedTransitions = ORDER_TRANSITIONS[previousStatus];
 
-    if (!allowedTransitions.includes(nextStatus)) {
-      this.logger.warn(
-        { orderId: id, fromStatus: previousStatus, toStatus: nextStatus },
-        'Invalid order status transition',
-      );
-      throw new InvalidTransitionError(previousStatus, nextStatus);
-    }
+    assertCanTransition(
+      previousStatus,
+      nextStatus,
+      currentUser ? currentUser.roles : ['staff'],
+    );
 
     order.status = nextStatus;
     const saved = this.orderRepository.save(order);

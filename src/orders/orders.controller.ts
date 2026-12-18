@@ -103,8 +103,8 @@ export class OrdersController {
   }
 
   @Patch(':id/status')
-  @Roles('staff')
-  @ApiOperation({ summary: 'Transition an order to a new delivery status (staff only)' })
+  @Roles('restaurant', 'courier', 'customer', 'staff')
+  @ApiOperation({ summary: 'Transition an order to a new delivery status per role rules' })
   @ApiParam({ name: 'id', type: Number, example: 1 })
   @ApiOkResponse({
     description: 'Order status successfully updated.',

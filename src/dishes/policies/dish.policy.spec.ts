@@ -18,6 +18,7 @@ describe('DishPolicy', () => {
     email: 'staff@addiseats.et',
     phone: '+251955667788',
     role: 'staff',
+    roles: ['staff'],
   };
 
   const owner1: AuthenticatedUser = {
@@ -26,6 +27,7 @@ describe('DishPolicy', () => {
     email: 'yod@example.et',
     phone: '+251944556677',
     role: 'restaurant',
+    roles: ['restaurant'],
     restaurantId: 1,
   };
 
@@ -35,6 +37,7 @@ describe('DishPolicy', () => {
     email: 'kategna@example.et',
     phone: '+251966778899',
     role: 'restaurant',
+    roles: ['restaurant'],
     restaurantId: 2,
   };
 
@@ -44,6 +47,7 @@ describe('DishPolicy', () => {
     email: 'almaz@example.et',
     phone: '+251911223344',
     role: 'customer',
+    roles: ['customer'],
   };
 
   it('allows staff to manage any dish', () => {

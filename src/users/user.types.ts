@@ -24,6 +24,7 @@ export interface AuthenticatedUser {
   readonly email: string;
   readonly phone: string;
   readonly role: UserRole;
+  readonly roles: readonly UserRole[];
   readonly restaurantId?: number;
 }
 
@@ -34,6 +35,7 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    roles: [user.role],
     ...(user.restaurantId !== undefined
       ? { restaurantId: user.restaurantId }
       : {}),

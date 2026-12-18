@@ -49,6 +49,7 @@ export class JwtAuthGuard implements CanActivate {
       email: payload.email,
       phone: payload.phone,
       role: payload.role,
+      roles: [payload.role],
       ...(payload.restaurantId !== undefined
         ? { restaurantId: payload.restaurantId }
         : {}),
