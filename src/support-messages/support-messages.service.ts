@@ -1,5 +1,6 @@
-import { Inject, Injectable, NotFoundException, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { SupportMessageNotFoundError } from '../common/errors/domain.errors';
 import { AuthenticatedUser } from '../users/user.types';
 import { CreateSupportMessageDto } from './dto/create-support-message.dto';
 import { SupportCategory, SupportMessage } from './support-message.types';
@@ -100,10 +101,10 @@ export class SupportMessagesService implements OnModuleDestroy {
   findOne(id: number, user: AuthenticatedUser): SupportMessage {
     const record = this.repository.byId(id);
     if (!record) {
-      throw new NotFoundException(`Support message with id ${id} was not found`);
+      throw new SupportMessageNotFoundError(id);
     }
     if (user.role !== 'staff' && record.userId !== user.id) {
-      throw new NotFoundException(`Support message with id ${id} was not found`);
+      throw new SupportMessageNotFoundError(id);
     }
     return record;
   }

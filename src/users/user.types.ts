@@ -1,4 +1,10 @@
-export const USER_ROLES = ['customer', 'staff'] as const;
+export const USER_ROLES = [
+  'customer',
+  'courier',
+  'restaurant',
+  'staff',
+] as const;
+
 export type UserRole = (typeof USER_ROLES)[number];
 
 export interface User {
@@ -7,6 +13,7 @@ export interface User {
   email: string;
   phone: string;
   role: UserRole;
+  restaurantId?: number;
   passwordHash: string;
 }
 
@@ -16,6 +23,7 @@ export interface AuthenticatedUser {
   readonly email: string;
   readonly phone: string;
   readonly role: UserRole;
+  readonly restaurantId?: number;
 }
 
 export function toAuthenticatedUser(user: User): AuthenticatedUser {
@@ -25,5 +33,8 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    ...(user.restaurantId !== undefined
+      ? { restaurantId: user.restaurantId }
+      : {}),
   };
 }

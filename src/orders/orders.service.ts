@@ -1,12 +1,17 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   DishNotOnMenuError,
   InvalidTransitionError,
+  OrderDeletionForbiddenError,
   OrderNotFoundError,
   RestaurantClosedError,
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
+import {
+  calculateLineTotalSantim,
+  calculateOrderTotalSantim,
+} from '../common/utils/money.util';
 import { DISH_REPOSITORY, DishRepository } from '../dishes/dishes.repository';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Restaurant } from '../restaurants/restaurant.types';
@@ -131,14 +136,16 @@ export class OrdersService {
         dishName: dish.name,
         unitPriceSantim: dish.priceSantim,
         quantity: lineDto.quantity,
-        lineTotalSantim: dish.priceSantim * lineDto.quantity,
+        lineTotalSantim: calculateLineTotalSantim(
+          dish.priceSantim,
+          lineDto.quantity,
+        ),
       });
     }
 
     // 4. Perform calculation & persistence
-    const totalSantim = resolvedLines.reduce(
-      (sum, line) => sum + line.lineTotalSantim,
-      0,
+    const totalSantim = calculateOrderTotalSantim(
+      resolvedLines.map((line) => line.lineTotalSantim),
     );
 
     const existing = this.orderRepository.all();
@@ -221,14 +228,16 @@ export class OrdersService {
           { orderId: id, requesterId: currentUser.id },
           'Customer forbidden from deleting another user order',
         );
-        throw new ForbiddenException('Customers cannot delete this order');
+        throw new OrderDeletionForbiddenError(
+          'Customers cannot delete this order',
+        );
       }
       if (order.status !== 'PENDING') {
         this.logger.warn(
           { orderId: id, status: order.status },
           'Customer forbidden from deleting non-PENDING order',
         );
-        throw new ForbiddenException(
+        throw new OrderDeletionForbiddenError(
           'Customers can only cancel orders while PENDING',
         );
       }

@@ -7,16 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import {
-  DishNotFoundError,
-  DishNotOnMenuError,
-  InvalidRestaurantReferenceError,
-  InvalidTransitionError,
-  OrderNotFoundError,
-  PaymentDeclinedError,
-  RestaurantClosedError,
-  RestaurantNotFoundError,
-} from '../errors/domain.errors';
+import { DomainError } from '../errors/domain.errors';
+import { extractHeaderRequestId } from '../utils/request-id.util';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -68,19 +60,6 @@ function extractHttpExceptionMessage(
   return exception.message;
 }
 
-function extractRequestId(request: Request): string | null {
-  const header = request.headers['x-request-id'];
-  if (typeof header === 'string') {
-    const trimmed = header.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  }
-  if (Array.isArray(header) && header.length > 0) {
-    const first = header[0].trim();
-    return first.length > 0 ? first : null;
-  }
-  return null;
-}
-
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -104,7 +83,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message: translated.message,
       path: request.originalUrl || request.url,
       timestamp: new Date().toISOString(),
-      requestId: extractRequestId(request),
+      requestId: extractHeaderRequestId(request),
     };
 
     response.status(translated.statusCode).json(body);
@@ -132,44 +111,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
-    if (
-      exception instanceof OrderNotFoundError ||
-      exception instanceof RestaurantNotFoundError ||
-      exception instanceof DishNotFoundError
-    ) {
+    if (exception instanceof DomainError) {
       return {
-        statusCode: HttpStatus.NOT_FOUND,
-        message: exception.message,
-      };
-    }
-
-    if (
-      exception instanceof InvalidTransitionError ||
-      exception instanceof RestaurantClosedError
-    ) {
-      return {
-        statusCode: HttpStatus.CONFLICT,
-        message: exception.message,
-      };
-    }
-
-    if (exception instanceof DishNotOnMenuError) {
-      return {
-        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-        message: exception.message,
-      };
-    }
-
-    if (exception instanceof PaymentDeclinedError) {
-      return {
-        statusCode: HttpStatus.PAYMENT_REQUIRED,
-        message: exception.message,
-      };
-    }
-
-    if (exception instanceof InvalidRestaurantReferenceError) {
-      return {
-        statusCode: HttpStatus.BAD_REQUEST,
+        statusCode: exception.statusCode,
         message: exception.message,
       };
     }

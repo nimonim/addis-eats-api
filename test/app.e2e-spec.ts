@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Controller, Get, INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -19,8 +20,8 @@ import { configureApp } from '../src/main';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { Order } from '../src/orders/order.types';
 import { Restaurant } from '../src/restaurants/restaurant.types';
-import { User } from '../src/users/user.types';
-import { hashPassword, persistUsersToFile } from '../src/users/users.repository';
+import { buildCanonicalSeedSnapshot } from '../src/seed/seed';
+import { writeSeedSnapshot } from '../src/seed/seed-state.store';
 
 @ApiExcludeController()
 @Controller('test-errors')
@@ -84,35 +85,19 @@ function assertErrorShape(
   expect(JSON.stringify(body)).not.toContain('at ');
 }
 
-function seedE2eUsers(): void {
-  const users: User[] = [
-    {
-      id: 1,
-      name: 'Almaz Tadesse',
-      email: 'almaz@example.et',
-      phone: '+251911223344',
-      role: 'customer',
-      passwordHash: hashPassword('CustomerPass123!'),
-    },
-    {
-      id: 2,
-      name: 'Dawit Bekele',
-      email: 'staff@addiseats.et',
-      phone: '+251922334455',
-      role: 'staff',
-      passwordHash: hashPassword('StaffPass123!'),
-    },
-  ];
-  persistUsersToFile(users);
-}
-
 describe('Addis Eats API (e2e)', () => {
   let app: INestApplication<App>;
   let customerToken: string;
   let staffToken: string;
 
   beforeAll(() => {
-    seedE2eUsers();
+    process.env.JWT_ACCESS_SECRET ??=
+      'addis-eats-local-dev-jwt-secret-key-2026-min32';
+    process.env.WEB_ORIGIN ??= 'http://localhost:3000';
+    process.env.REDIS_URL ??= 'redis://localhost:6379';
+    writeSeedSnapshot(
+      buildCanonicalSeedSnapshot('CustomerPass123!', 'StaffPass123!'),
+    );
   });
 
   beforeEach(async () => {
@@ -138,20 +123,20 @@ describe('Addis Eats API (e2e)', () => {
       .send({ email: 'staff@addiseats.et', password: 'StaffPass123!' })
       .expect(200);
     staffToken = (staffLogin.body as LoginBody).accessToken;
-  });
+  }, 15000);
 
   afterEach(async () => {
     await app.close();
   });
 
-  it('GET /api/v1/restaurants returns all seeded restaurants and hides x-powered-by', async () => {
+  it('GET /api/v1/restaurants returns seeded restaurants and hides x-powered-by', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/restaurants')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
     expect(res.headers['x-powered-by']).toBeUndefined();
     const body = res.body as Restaurant[];
-    expect(body).toHaveLength(4);
+    expect(body).toHaveLength(2);
   });
 
   it('GET /api/v1/restaurants?area=Bole filters restaurants by area', async () => {
@@ -221,7 +206,7 @@ describe('Addis Eats API (e2e)', () => {
       .set('Authorization', `Bearer ${staffToken}`)
       .send({ name: 'Special Tibs', priceSantim: 38000, restaurantId: 1 })
       .expect(201);
-    expect((created.body as Dish).id).toBe(9);
+    expect((created.body as Dish).id).toBe(7);
   });
 
   it('POST /api/v1/orders enforces validation rules, guard order, and transitions', async () => {
@@ -279,7 +264,6 @@ describe('Addis Eats API (e2e)', () => {
       })
       .expect(400);
 
-    // 404 -> 409 -> 422
     await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${customerToken}`)
@@ -306,7 +290,7 @@ describe('Addis Eats API (e2e)', () => {
       .send({
         restaurantId: 1,
         phone: '0911223344',
-        lines: [{ dishId: 3, quantity: 1 }],
+        lines: [{ dishId: 4, quantity: 1 }],
       })
       .expect(422);
 
@@ -326,7 +310,7 @@ describe('Addis Eats API (e2e)', () => {
       })
       .expect(201);
     const order = created.body as Order;
-    expect(order.totalSantim).toBe(115000);
+    expect(order.totalSantim).toBe(67500);
 
     await request(app.getHttpServer())
       .patch(`/api/v1/orders/${order.id}/status`)
@@ -342,10 +326,8 @@ describe('Addis Eats API (e2e)', () => {
   });
 
   it('Enforces security guards: 401, 403, 404 masking, 429 rate-limit, 413 payload, CORS, 500 masking', async () => {
-    // No Authorization header -> 401
     await request(app.getHttpServer()).get('/api/v1/orders').expect(401);
 
-    // Expired token -> 401
     await request(app.getHttpServer())
       .get('/api/v1/orders')
       .set(
@@ -354,7 +336,6 @@ describe('Addis Eats API (e2e)', () => {
       )
       .expect(401);
 
-    // Register with roles ["staff"] -> 400
     await request(app.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
@@ -366,7 +347,6 @@ describe('Addis Eats API (e2e)', () => {
       })
       .expect(400);
 
-    // 6 wrong logins -> 5x 401 then 429 + Retry-After
     for (let i = 0; i < 5; i += 1) {
       await request(app.getHttpServer())
         .post('/api/v1/auth/login')
@@ -379,13 +359,12 @@ describe('Addis Eats API (e2e)', () => {
       .expect(429);
     expect(throttled.headers['retry-after']).toBeDefined();
 
-    // Staff creates order; customer gets 404 on GET and 403 on DELETE
     const staffOrder = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${staffToken}`)
       .send({
         restaurantId: 1,
-        phone: '+251922334455',
+        phone: '+251955667788',
         lines: [{ dishId: 1, quantity: 1 }],
       })
       .expect(201);
@@ -401,7 +380,6 @@ describe('Addis Eats API (e2e)', () => {
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(403);
 
-    // Unauthorized CORS origin -> 403
     const corsRes = await request(app.getHttpServer())
       .options('/api/v1/orders')
       .set('Origin', 'https://evil.example.com')
@@ -409,7 +387,6 @@ describe('Addis Eats API (e2e)', () => {
       .expect(403);
     expect(corsRes.headers['access-control-allow-origin']).toBeUndefined();
 
-    // 5 MB payload -> 413
     const oversized = JSON.stringify({
       restaurantId: 1,
       phone: '+251911223344',
@@ -423,7 +400,6 @@ describe('Addis Eats API (e2e)', () => {
       .send(oversized)
       .expect(413);
 
-    // 402 + 500 stack trace masking
     await request(app.getHttpServer())
       .get('/api/v1/test-errors/payment-declined')
       .set('x-request-id', 'pay-1')
@@ -489,6 +465,7 @@ describe('Addis Eats API (e2e)', () => {
       prodApp = moduleFixture.createNestApplication<INestApplication<App>>({
         bodyParser: false,
       });
+      prodApp.get(ConfigService).set('NODE_ENV', 'production');
       configureApp(prodApp);
       await prodApp.init();
       await request(prodApp.getHttpServer()).get('/docs').expect(404);
@@ -536,7 +513,7 @@ describe('Addis Eats API (e2e)', () => {
       const files = readdirSync(mailDir).filter((file) => file.endsWith('.html'));
       expect(files.length).toBeGreaterThanOrEqual(1);
       const html = readFileSync(resolve(mailDir, files[0]), 'utf8');
-      expect(html).toContain('1,150.00 ETB');
+      expect(html).toContain('675.00 ETB');
 
       const logOutput = chunks.join('');
       expect(logOutput).toContain('alm***@example.et');

@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { readSeedSnapshot } from '../seed/seed-state.store';
 import { Order } from './order.types';
 
 export const ORDER_REPOSITORY = Symbol('ORDER_REPOSITORY');
@@ -14,6 +16,17 @@ export interface OrderRepository {
 export class InMemoryOrderRepository implements OrderRepository {
   private readonly store = new Map<number, Order>();
   private readonly idempotencyIndex = new Map<string, number>();
+
+  constructor(@Optional() configService?: ConfigService) {
+    const snapshot = readSeedSnapshot(
+      configService?.get<string>('SEED_STATE_PATH'),
+    );
+    if (snapshot) {
+      for (const order of snapshot.orders) {
+        this.store.set(order.id, { ...order });
+      }
+    }
+  }
 
   all(): Order[] {
     return Array.from(this.store.values());

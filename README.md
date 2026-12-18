@@ -1,92 +1,124 @@
 # Addis Eats API
 
-NestJS REST API for food delivery in Addis Ababa built with strict TypeScript (`0` uses of `any`), structured Pino logging, OpenAPI/Swagger documentation, JWT + RBAC security, async background processing, and Newman API automation.
+Addis Eats API is a modular NestJS backend for food delivery in Addis Ababa. It implements strict TypeScript typing (zero `any`), integer monetary math in **santim** (`1 ETB = 100 santim`), Ethiopian TeleBirr phone validation, JWT + RBAC authentication, structured Pino JSON logging with sensitive-field redaction, non-blocking Handlebars email notifications, async support-ticket categorization, and automated Newman/Postman verification.
 
-## Prerequisites
+## Requirements
 
-- Node.js 20+ (verified on Node 24)
-- npm 10+
+- **Node.js**: v20+ (verified on Node 24) and npm v10+
+- **Docker**: Docker Desktop / Docker Engine with `docker compose` for running Redis (`redis:7-alpine`)
 
-## Installation
+## Getting Started
 
-```bash
-npm install
-```
+1. **Copy the environment template and configure values:**
 
-## Seeding Test Users
+   ```bash
+   cp .env.example .env
+   ```
 
-Create the customer (`almaz@example.et`) and staff (`staff@addiseats.et`) accounts before running the API test suite:
+   Ensure `JWT_ACCESS_SECRET` (at least 32 characters), `WEB_ORIGIN`, and `REDIS_URL` are set in `.env`.
 
-```bash
-# PowerShell (optional custom passwords)
-$env:CUSTOMER_PASSWORD="CustomerPass123!"
-$env:STAFF_PASSWORD="StaffPass123!"
-npm run seed:users
-```
+2. **Start Redis via Docker Compose:**
 
-```bash
-# Bash / macOS / Linux
-CUSTOMER_PASSWORD="CustomerPass123!" STAFF_PASSWORD="StaffPass123!" npm run seed:users
-```
+   ```bash
+   docker compose up -d
+   ```
 
-## Starting the API Server
+3. **Install dependencies, seed the database snapshot, build, and start the API:**
 
-Build and start the server in production mode (required for security checks such as `/docs` returning `404` and single-line JSON Pino logs):
+   ```bash
+   npm install
+   npm run seed
+   npm run build
+   npm run start:dev
+   ```
 
-```bash
-npm run build
-```
+   To run in production mode (disables `/docs`, emits single-line JSON logs, switches mailer to `SmtpMailerService`):
 
-PowerShell:
-```powershell
-$env:NODE_ENV="production"
-npm run start:prod
-```
+   ```powershell
+   # PowerShell
+   $env:NODE_ENV="production"
+   npm run start:prod
+   ```
 
-Bash / macOS / Linux:
-```bash
-NODE_ENV=production npm run start:prod
-```
+   ```bash
+   # Bash / macOS / Linux
+   NODE_ENV=production npm run start:prod
+   ```
 
-For local development with Swagger UI enabled at `http://localhost:3000/docs` and `http://localhost:3000/api/docs`:
-```bash
-npm run start:dev
-```
+## Accounts
 
-## Running the Automated Newman API Suite
+Running `npm run seed` idempotently seeds the following 5 accounts across 4 roles (plus 2 restaurants, 6 Amharic-named dishes, 4 orders across `PENDING`/`PREPARING`/`ON_THE_WAY`/`DELIVERED`, and 1 unclassified support message):
 
-1. Copy `postman/local.example.json` to `postman/local.postman_environment.json` if it does not already exist (never commit real secrets; `postman/*.postman_environment.json` is gitignored).
-2. With the server running on `http://localhost:3000`, execute:
+| Email | Role | Default Password |
+| --- | --- | --- |
+| `almaz@example.et` | `customer` | `CustomerPass123!` |
+| `dawit@example.et` | `customer` | `CustomerPass123!` |
+| `kebede@example.et` | `courier` | `StaffPass123!` |
+| `yod@example.et` | `restaurant` (`restaurantId: 1`) | `StaffPass123!` |
+| `staff@addiseats.et` | `staff` | `StaffPass123!` |
 
-```powershell
-# PowerShell
-$env:CUSTOMER_PASSWORD="CustomerPass123!"
-$env:STAFF_PASSWORD="StaffPass123!"
-npm run test:api
-```
+*(Passwords can be overridden before seeding via `CUSTOMER_PASSWORD` and `STAFF_PASSWORD` environment variables.)*
 
-```bash
-# Bash / macOS / Linux
-CUSTOMER_PASSWORD="CustomerPass123!" STAFF_PASSWORD="StaffPass123!" npm run test:api
-```
+## Testing
 
-This runs `postman/addis-eats.postman_collection.json` across all 5 batch iterations in `postman/orders-data.json` and writes the HTML report to `reports/newman-report.html`.
+- **Typecheck & Unit Tests:**
 
-## Unit & End-to-End Tests
+  ```bash
+  npm run typecheck
+  npm run test
+  ```
 
-```bash
-npm run typecheck
-npm run test:e2e
-```
+- **End-to-End Integration Tests (Jest + Supertest):**
 
-## Export OpenAPI Specification
+  ```bash
+  npm run test:e2e
+  ```
 
-```bash
-# PowerShell
-$env:EXPORT_OPENAPI="1"; node dist/main
-```
+- **Postman / Newman API Suite (with `NODE_ENV=production` server running on port 3000):**
 
-```bash
-# Bash / macOS / Linux
-EXPORT_OPENAPI=1 node dist/main
-```
+  ```powershell
+  # PowerShell
+  $env:CUSTOMER_PASSWORD="CustomerPass123!"
+  $env:STAFF_PASSWORD="StaffPass123!"
+  npm run test:api
+  ```
+
+  ```bash
+  # Bash / macOS / Linux
+  CUSTOMER_PASSWORD="CustomerPass123!" STAFF_PASSWORD="StaffPass123!" npm run test:api
+  ```
+
+  Outputs CLI results and writes the HTML report to `reports/newman-report.html`.
+
+## API Documentation
+
+- **Swagger UI (non-production):** `http://localhost:3000/docs` (also available at `http://localhost:3000/api/docs`)
+- **OpenAPI JSON Export:**
+
+  ```powershell
+  # PowerShell
+  $env:EXPORT_OPENAPI="1"; node dist/main
+  ```
+
+## Architecture
+
+- **Global Request Pipeline (`src/app.module.ts`)** in strict execution order:
+  1. `ThrottlerGuard` (flood protection before auth)
+  2. `JwtAuthGuard` (Bearer JWT verification & `@Public()` bypass)
+  3. `RolesGuard` (RBAC `@Roles(...)` enforcement)
+  4. `LoggingInterceptor` (request timing via `PinoLogger`)
+  5. `TimeoutInterceptor` (RxJS timeout limit via `REQUEST_TIMEOUT_MS`)
+  6. `AllExceptionsFilter` (uniform 5-field error contract `{ statusCode, message, path, timestamp, requestId }`)
+  7. `ValidationPipe` (`whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`)
+- **Module Graph**:
+  - `ConfigModule` (`Joi` startup validation) & `ThrottlerModule` & `LoggerModule` (Pino)
+  - `UsersModule` -> `AuthModule` (`register`, `login`, brute-force `LoginRateLimiterService`)
+  - `MailModule` (`ConsoleMailerService` / `SmtpMailerService`, Handlebars templates) -> `NotificationsModule` (idempotent, non-blocking email dispatch)
+  - `RestaurantsModule` & `DishesModule` -> `OrdersModule` (404 -> 409 -> 422 -> server-side santim calculation, state machine)
+  - `SupportMessagesModule` (async background categorization) & `HealthModule` & `PaymentsModule`
+
+## Decisions & Known Gaps
+
+- All monetary values are stored and computed strictly as integers in santim (`calculateLineTotalSantim`, `calculateOrderTotalSantim`, `formatEtb`).
+- Order totals and notification recipient emails are always resolved server-side and never accepted from client DTOs.
+- Remaining architectural trade-offs and deferred items are tracked in [`GAPS.md`](./GAPS.md).

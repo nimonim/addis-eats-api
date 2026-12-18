@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { verifyJwt } from '../auth.types';
@@ -11,7 +12,10 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly configService: ConfigService,
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
@@ -33,7 +37,8 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing bearer token');
     }
 
-    const payload = verifyJwt(token, 'access');
+    const secret = this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
+    const payload = verifyJwt(token, secret, 'access');
     if (!payload) {
       throw new UnauthorizedException('Invalid or expired access token');
     }
@@ -44,6 +49,9 @@ export class JwtAuthGuard implements CanActivate {
       email: payload.email,
       phone: payload.phone,
       role: payload.role,
+      ...(payload.restaurantId !== undefined
+        ? { restaurantId: payload.restaurantId }
+        : {}),
     };
     return true;
   }

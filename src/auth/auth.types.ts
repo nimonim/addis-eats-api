@@ -7,16 +7,10 @@ export interface JwtPayload {
   readonly name: string;
   readonly phone: string;
   readonly role: UserRole;
+  readonly restaurantId?: number;
   readonly type: 'access' | 'refresh';
   readonly iat: number;
   readonly exp: number;
-}
-
-function getJwtSecret(): string {
-  return (
-    process.env.JWT_SECRET?.trim() ||
-    'addis-eats-local-dev-jwt-secret-key-2026'
-  );
 }
 
 function base64UrlEncode(input: string | Buffer): string {
@@ -39,12 +33,15 @@ function isJwtPayload(value: unknown): value is JwtPayload {
     return false;
   }
   const obj = value as Record<string, unknown>;
+  const hasValidRestaurantId =
+    obj.restaurantId === undefined || typeof obj.restaurantId === 'number';
   return (
     typeof obj.sub === 'number' &&
     typeof obj.email === 'string' &&
     typeof obj.name === 'string' &&
     typeof obj.phone === 'string' &&
     isUserRole(obj.role) &&
+    hasValidRestaurantId &&
     (obj.type === 'access' || obj.type === 'refresh') &&
     typeof obj.iat === 'number' &&
     typeof obj.exp === 'number'
@@ -54,6 +51,7 @@ function isJwtPayload(value: unknown): value is JwtPayload {
 export function signJwt(
   claims: Omit<JwtPayload, 'iat' | 'exp'>,
   ttlSeconds: number,
+  secret: string,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): string {
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -64,7 +62,7 @@ export function signJwt(
   };
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signingInput = `${header}.${encodedPayload}`;
-  const signature = createHmac('sha256', getJwtSecret())
+  const signature = createHmac('sha256', secret)
     .update(signingInput)
     .digest('base64url');
   return `${signingInput}.${signature}`;
@@ -72,6 +70,7 @@ export function signJwt(
 
 export function verifyJwt(
   token: string,
+  secret: string,
   expectedType: 'access' | 'refresh' = 'access',
 ): JwtPayload | null {
   const segments = token.split('.');
@@ -80,7 +79,7 @@ export function verifyJwt(
   }
   const [header, payloadSegment, providedSignature] = segments;
   const signingInput = `${header}.${payloadSegment}`;
-  const expectedSignature = createHmac('sha256', getJwtSecret())
+  const expectedSignature = createHmac('sha256', secret)
     .update(signingInput)
     .digest('base64url');
 

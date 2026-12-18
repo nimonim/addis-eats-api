@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ConsoleMailerService } from './console-mailer.service';
 import { MailTemplateService } from './mail-template.service';
 import { MAILER_SERVICE, MailerService } from './mail.types';
@@ -12,11 +13,14 @@ import { SmtpMailerService } from './smtp-mailer.service';
     {
       provide: MAILER_SERVICE,
       useFactory: (
+        configService: ConfigService,
         consoleMailer: ConsoleMailerService,
         smtpMailer: SmtpMailerService,
       ): MailerService =>
-        process.env.NODE_ENV === 'production' ? smtpMailer : consoleMailer,
-      inject: [ConsoleMailerService, SmtpMailerService],
+        configService.get<string>('NODE_ENV', 'development') === 'production'
+          ? smtpMailer
+          : consoleMailer,
+      inject: [ConfigService, ConsoleMailerService, SmtpMailerService],
     },
   ],
   exports: [

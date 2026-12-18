@@ -869,6 +869,8 @@
           "role": {
             "enum": [
               "customer",
+              "courier",
+              "restaurant",
               "staff"
             ],
             "type": "string",

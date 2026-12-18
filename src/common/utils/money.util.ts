@@ -5,3 +5,16 @@ export function formatEtb(santim: number): string {
     maximumFractionDigits: 2,
   })} ETB`;
 }
+
+export function calculateLineTotalSantim(
+  unitPriceSantim: number,
+  quantity: number,
+): number {
+  return unitPriceSantim * quantity;
+}
+
+export function calculateOrderTotalSantim(
+  lineTotals: readonly number[],
+): number {
+  return lineTotals.reduce((sum, lineTotal) => sum + lineTotal, 0);
+}

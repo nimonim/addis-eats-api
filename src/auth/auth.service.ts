@@ -1,14 +1,17 @@
-import {
-  ConflictException,
-  HttpException,
-  HttpStatus,
-  Inject,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import {
+  EmailAlreadyRegisteredError,
+  InvalidCredentialsError,
+  LoginRateLimitExceededError,
+} from '../common/errors/domain.errors';
 import { maskEmail } from '../mail/mail.types';
-import { AuthenticatedUser, toAuthenticatedUser, User } from '../users/user.types';
+import {
+  AuthenticatedUser,
+  toAuthenticatedUser,
+  User,
+} from '../users/user.types';
 import {
   hashPassword,
   USER_REPOSITORY,
@@ -21,13 +24,6 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { LoginRateLimiterService } from './login-rate-limiter.service';
 
-const ACCESS_TTL_SECONDS = 3600;
-const REFRESH_TTL_SECONDS = 86_400 * 7;
-
-export interface LoginResult {
-  readonly response: AuthResponseDto;
-}
-
 @Injectable()
 export class AuthService {
   constructor(
@@ -36,12 +32,13 @@ export class AuthService {
     @Inject(USER_REPOSITORY)
     private readonly userRepository: UserRepository,
     private readonly rateLimiter: LoginRateLimiterService,
+    private readonly configService: ConfigService,
   ) {}
 
   register(dto: RegisterDto): AuthenticatedUser {
     const existing = this.userRepository.byEmail(dto.email);
     if (existing) {
-      throw new ConflictException('Email is already registered');
+      throw new EmailAlreadyRegisteredError();
     }
 
     const users = this.userRepository.all();
@@ -80,10 +77,7 @@ export class AuthService {
         { email: maskEmail(normalizedEmail), retryAfter },
         'Login throttled due to excessive failures',
       );
-      throw new HttpException(
-        'Too many failed login attempts. Please try again later.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw new LoginRateLimitExceededError();
     }
 
     const user = this.userRepository.byEmail(normalizedEmail);
@@ -93,11 +87,22 @@ export class AuthService {
         { email: maskEmail(normalizedEmail) },
         'Invalid login credentials',
       );
-      throw new UnauthorizedException('Invalid email or password');
+      throw new InvalidCredentialsError();
     }
 
     this.rateLimiter.clear(limitKey);
     const authUser = toAuthenticatedUser(user);
+
+    const jwtSecret =
+      this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
+    const accessTtl = this.configService.get<number>(
+      'JWT_ACCESS_TTL_SECONDS',
+      3600,
+    );
+    const refreshTtl = this.configService.get<number>(
+      'JWT_REFRESH_TTL_SECONDS',
+      604800,
+    );
 
     const accessToken = signJwt(
       {
@@ -106,9 +111,13 @@ export class AuthService {
         name: authUser.name,
         phone: authUser.phone,
         role: authUser.role,
+        ...(authUser.restaurantId !== undefined
+          ? { restaurantId: authUser.restaurantId }
+          : {}),
         type: 'access',
       },
-      ACCESS_TTL_SECONDS,
+      accessTtl,
+      jwtSecret,
     );
 
     const refreshToken = signJwt(
@@ -118,9 +127,13 @@ export class AuthService {
         name: authUser.name,
         phone: authUser.phone,
         role: authUser.role,
+        ...(authUser.restaurantId !== undefined
+          ? { restaurantId: authUser.restaurantId }
+          : {}),
         type: 'refresh',
       },
-      REFRESH_TTL_SECONDS,
+      refreshTtl,
+      jwtSecret,
     );
 
     this.logger.info(

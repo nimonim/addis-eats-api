@@ -31,11 +31,35 @@ export class OrderNotFoundError extends DomainError {
   }
 }
 
+export class SupportMessageNotFoundError extends DomainError {
+  readonly statusCode = 404;
+
+  constructor(id: number) {
+    super(`Support message with id ${id} was not found`);
+  }
+}
+
 export class InvalidRestaurantReferenceError extends DomainError {
   readonly statusCode = 400;
 
   constructor(restaurantId: number) {
     super(`Referenced restaurant with id ${restaurantId} does not exist`);
+  }
+}
+
+export class InvalidCredentialsError extends DomainError {
+  readonly statusCode = 401;
+
+  constructor() {
+    super('Invalid email or password');
+  }
+}
+
+export class OrderDeletionForbiddenError extends DomainError {
+  readonly statusCode = 403;
+
+  constructor(reason: string) {
+    super(reason);
   }
 }
 
@@ -55,6 +79,14 @@ export class RestaurantClosedError extends DomainError {
   }
 }
 
+export class EmailAlreadyRegisteredError extends DomainError {
+  readonly statusCode = 409;
+
+  constructor() {
+    super('Email is already registered');
+  }
+}
+
 export class DishNotOnMenuError extends DomainError {
   readonly statusCode = 422;
 
@@ -70,5 +102,13 @@ export class PaymentDeclinedError extends DomainError {
 
   constructor(reason = 'Payment was declined') {
     super(reason);
+  }
+}
+
+export class LoginRateLimitExceededError extends DomainError {
+  readonly statusCode = 429;
+
+  constructor() {
+    super('Too many failed login attempts. Please try again later.');
   }
 }

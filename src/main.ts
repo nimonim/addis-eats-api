@@ -1,40 +1,23 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import express, { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import {
-  AllExceptionsFilter,
-  ApiErrorResponse,
-} from './common/filters/all-exceptions.filter';
+import { ApiErrorResponse } from './common/filters/all-exceptions.filter';
+import { extractHeaderRequestId } from './common/utils/request-id.util';
 import { setupSwagger } from './swagger.setup';
 
-const DEFAULT_ALLOWED_ORIGINS = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:5173',
-];
-
-function getAllowedOrigins(): Set<string> {
-  const configured = process.env.CORS_ORIGINS?.split(',')
+function getAllowedOrigins(configService: ConfigService): Set<string> {
+  const webOrigin = configService.getOrThrow<string>('WEB_ORIGIN');
+  const configured = configService
+    .get<string>('CORS_ORIGINS', '')
+    .split(',')
     .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
-  if (configured && configured.length > 0) {
-    return new Set(configured);
-  }
-  return new Set(DEFAULT_ALLOWED_ORIGINS);
-}
+    .filter((origin) => origin.length > 0 && origin !== '*');
 
-function getHeaderRequestId(req: Request): string | null {
-  const header = req.headers['x-request-id'];
-  if (typeof header === 'string' && header.trim().length > 0) {
-    return header.trim();
-  }
-  if (Array.isArray(header) && header.length > 0 && header[0].trim().length > 0) {
-    return header[0].trim();
-  }
-  return null;
+  return new Set([webOrigin, ...configured]);
 }
 
 function buildErrorBody(
@@ -47,12 +30,12 @@ function buildErrorBody(
     message,
     path: req.originalUrl || req.url,
     timestamp: new Date().toISOString(),
-    requestId: getHeaderRequestId(req),
+    requestId: extractHeaderRequestId(req),
   };
 }
 
-function createCorsMiddleware() {
-  const allowedOrigins = getAllowedOrigins();
+function createCorsMiddleware(configService: ConfigService) {
+  const allowedOrigins = getAllowedOrigins(configService);
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const originHeader = req.headers.origin;
@@ -117,26 +100,17 @@ function createBodyErrorMiddleware() {
 }
 
 export function configureApp(app: INestApplication): void {
+  const configService = app.get(ConfigService);
+
   app.useLogger(app.get(Logger));
   app.use(helmet());
-  app.use(createCorsMiddleware());
+  app.use(createCorsMiddleware(configService));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(createBodyErrorMiddleware());
 
   app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: false },
-      stopAtFirstError: false,
-      disableErrorMessages: false,
-    }),
-  );
-  app.useGlobalFilters(new AllExceptionsFilter());
-  setupSwagger(app);
+  setupSwagger(app, configService);
 }
 
 async function bootstrap(): Promise<void> {
@@ -146,13 +120,14 @@ async function bootstrap(): Promise<void> {
   });
   configureApp(app);
 
-  if (process.env.EXPORT_OPENAPI === '1') {
+  const configService = app.get(ConfigService);
+  if (configService.get<string>('EXPORT_OPENAPI', '0') === '1') {
     await app.init();
     await app.close();
     return;
   }
 
-  const port = Number(process.env.PORT ?? 3000);
+  const port = configService.get<number>('PORT', 3000);
   await app.listen(port);
 }
 

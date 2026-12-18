@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { MailerService, maskEmail, SendMailInput } from './mail.types';
 
@@ -7,11 +8,15 @@ export class SmtpMailerService implements MailerService {
   constructor(
     @InjectPinoLogger(SmtpMailerService.name)
     private readonly logger: PinoLogger,
+    private readonly configService: ConfigService,
   ) {}
 
   async send(input: SendMailInput): Promise<void> {
-    const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.addiseats.local';
-    const smtpPort = Number(process.env.SMTP_PORT ?? 587);
+    const smtpHost = this.configService.get<string>(
+      'SMTP_HOST',
+      'smtp.addiseats.local',
+    );
+    const smtpPort = this.configService.get<number>('SMTP_PORT', 587);
 
     // Production SMTP transport stub: integrates with configured SMTP relay
     this.logger.info(

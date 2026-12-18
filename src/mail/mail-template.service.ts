@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import Handlebars from 'handlebars';
 import { formatEtb } from '../common/utils/money.util';
 import { OrderStatus } from '../orders/order.types';
@@ -60,7 +61,7 @@ export class MailTemplateService {
     OrderConfirmedContext & { orderUrl: string }
   >;
 
-  constructor() {
+  constructor(private readonly configService: ConfigService) {
     this.hbs.registerHelper('formatEtb', (value: unknown): string => {
       if (typeof value !== 'number' || Number.isNaN(value)) {
         return '0.00 ETB';
@@ -86,11 +87,7 @@ export class MailTemplateService {
   }
 
   renderOrderConfirmed(context: OrderConfirmedContext): RenderedEmail {
-    const appUrl = (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(
-      /\/+$/,
-      '',
-    );
-    const orderUrl = `${appUrl}/orders/${context.orderId}`;
+    const orderUrl = this.buildOrderUrl(context.orderId);
     const formattedTotal = formatEtb(context.totalSantim);
     const subject = `Order #${context.orderId} confirmed - ${context.restaurantName} (${formattedTotal})`;
 
@@ -103,11 +100,7 @@ export class MailTemplateService {
   }
 
   renderOrderStatusChanged(context: OrderStatusChangedContext): RenderedEmail {
-    const appUrl = (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(
-      /\/+$/,
-      '',
-    );
-    const orderUrl = `${appUrl}/orders/${context.orderId}`;
+    const orderUrl = this.buildOrderUrl(context.orderId);
     const subject = `Order #${context.orderId} status update - ${context.newStatus}`;
 
     const html = `<!DOCTYPE html>
@@ -130,5 +123,12 @@ export class MailTemplateService {
     ].join('\n');
 
     return { subject, html, text };
+  }
+
+  private buildOrderUrl(orderId: number): string {
+    const base =
+      this.configService.get<string>('APP_URL')?.trim() ||
+      this.configService.getOrThrow<string>('WEB_ORIGIN');
+    return `${base.replace(/\/+$/, '')}/orders/${orderId}`;
   }
 }

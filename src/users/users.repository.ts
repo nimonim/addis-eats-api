@@ -1,8 +1,8 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { Injectable } from '@nestjs/common';
-import { User, USER_ROLES, UserRole } from './user.types';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { readSeedSnapshot } from '../seed/seed-state.store';
+import { User } from './user.types';
 
 export const USER_REPOSITORY = Symbol('USER_REPOSITORY');
 
@@ -33,47 +33,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(candidate, original);
 }
 
-export function resolveSeedStorePath(): string {
-  return (
-    process.env.USER_STORE_PATH?.trim() ||
-    resolve(process.cwd(), 'tmp', 'seeded-users.json')
-  );
-}
-
-function isUserRole(value: unknown): value is UserRole {
-  return (
-    typeof value === 'string' &&
-    (USER_ROLES as readonly string[]).includes(value)
-  );
-}
-
-function isValidUserRecord(value: unknown): value is User {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.id === 'number' &&
-    typeof record.name === 'string' &&
-    typeof record.email === 'string' &&
-    typeof record.phone === 'string' &&
-    isUserRole(record.role) &&
-    typeof record.passwordHash === 'string'
-  );
-}
-
-export function persistUsersToFile(users: readonly User[]): void {
-  const storePath = resolveSeedStorePath();
-  mkdirSync(dirname(storePath), { recursive: true });
-  writeFileSync(storePath, `${JSON.stringify(users, null, 2)}\n`, 'utf8');
-}
-
 @Injectable()
 export class InMemoryUserRepository implements UserRepository {
   private readonly store = new Map<number, User>();
+  private readonly seedPath?: string;
 
-  constructor() {
-    this.loadSeededUsers();
+  constructor(@Optional() configService?: ConfigService) {
+    this.seedPath = configService?.get<string>('SEED_STATE_PATH');
+    this.loadFromSnapshot();
   }
 
   all(): User[] {
@@ -92,7 +59,7 @@ export class InMemoryUserRepository implements UserRepository {
     if (existing) {
       return existing;
     }
-    this.loadSeededUsers();
+    this.loadFromSnapshot();
     return this.all().find(
       (user) => user.email.trim().toLowerCase() === normalized,
     );
@@ -103,25 +70,15 @@ export class InMemoryUserRepository implements UserRepository {
     return user;
   }
 
-  private loadSeededUsers(): void {
-    const storePath = resolveSeedStorePath();
-    if (!existsSync(storePath)) {
+  private loadFromSnapshot(): void {
+    const snapshot = readSeedSnapshot(this.seedPath);
+    if (!snapshot) {
       return;
     }
-
-    try {
-      const raw = readFileSync(storePath, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) {
-        return;
+    for (const user of snapshot.users) {
+      if (!this.store.has(user.id)) {
+        this.store.set(user.id, { ...user });
       }
-      for (const entry of parsed) {
-        if (isValidUserRecord(entry)) {
-          this.store.set(entry.id, entry);
-        }
-      }
-    } catch {
-      // Ignore malformed seed file on startup; defaults/registration can still populate users
     }
   }
 }

@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { readSeedSnapshot } from '../seed/seed-state.store';
 import { SupportMessage } from './support-message.types';
 
 export const SUPPORT_MESSAGE_REPOSITORY = Symbol('SUPPORT_MESSAGE_REPOSITORY');
@@ -14,6 +16,17 @@ export class InMemorySupportMessageRepository
   implements SupportMessageRepository
 {
   private readonly store = new Map<number, SupportMessage>();
+
+  constructor(@Optional() configService?: ConfigService) {
+    const snapshot = readSeedSnapshot(
+      configService?.get<string>('SEED_STATE_PATH'),
+    );
+    if (snapshot) {
+      for (const entry of snapshot.supportMessages) {
+        this.store.set(entry.id, { ...entry });
+      }
+    }
+  }
 
   all(): SupportMessage[] {
     return Array.from(this.store.values());

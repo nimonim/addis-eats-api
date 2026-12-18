@@ -1,9 +1,13 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
-export function setupSwagger(app: INestApplication): void {
+export function setupSwagger(
+  app: INestApplication,
+  configService: ConfigService,
+): void {
   const config = new DocumentBuilder()
     .setTitle('Addis Eats API')
     .setDescription(
@@ -29,12 +33,12 @@ export function setupSwagger(app: INestApplication): void {
 
   const document = SwaggerModule.createDocument(app, config);
 
-  if (process.env.EXPORT_OPENAPI === '1') {
+  if (configService.get<string>('EXPORT_OPENAPI', '0') === '1') {
     const outputPath = resolve(process.cwd(), 'openapi.json');
     writeFileSync(outputPath, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
   }
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (configService.get<string>('NODE_ENV', 'development') !== 'production') {
     const swaggerOptions = {
       swaggerOptions: {
         persistAuthorization: true,
