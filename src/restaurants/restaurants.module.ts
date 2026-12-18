@@ -1,20 +1,11 @@
 import { Module } from '@nestjs/common';
+import { DishesModule } from '../dishes/dishes.module';
+import { RestaurantsCoreModule } from './restaurants-core.module';
 import { RestaurantsController } from './restaurants.controller';
-import {
-  InMemoryRestaurantRepository,
-  RESTAURANT_REPOSITORY,
-} from './restaurants.repository';
-import { RestaurantsService } from './restaurants.service';
 
 @Module({
+  imports: [RestaurantsCoreModule, DishesModule],
   controllers: [RestaurantsController],
-  providers: [
-    RestaurantsService,
-    {
-      provide: RESTAURANT_REPOSITORY,
-      useClass: InMemoryRestaurantRepository,
-    },
-  ],
-  exports: [RESTAURANT_REPOSITORY],
+  exports: [RestaurantsCoreModule],
 })
 export class RestaurantsModule {}

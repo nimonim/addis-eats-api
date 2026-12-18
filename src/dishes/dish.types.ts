@@ -3,4 +3,5 @@ export interface Dish {
   restaurantId: number;
   name: string;
   priceSantim: number;
+  available: boolean;
 }

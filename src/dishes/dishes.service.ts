@@ -4,6 +4,7 @@ import {
   DishNotFoundError,
   InvalidRestaurantReferenceError,
 } from '../common/errors/domain.errors';
+import { Page, PageQueryDto, paginate } from '../common/pagination';
 import {
   RESTAURANT_REPOSITORY,
   RestaurantRepository,
@@ -11,6 +12,7 @@ import {
 import { Dish } from './dish.types';
 import { DISH_REPOSITORY, DishRepository } from './dishes.repository';
 import { CreateDishDto } from './dto/create-dish.dto';
+import { DishDto } from './dto/dish.dto';
 
 @Injectable()
 export class DishesService {
@@ -33,6 +35,15 @@ export class DishesService {
       'Fetched dishes',
     );
     return dishes;
+  }
+
+  findByRestaurant(restaurantId: number, q: PageQueryDto): Page<DishDto> {
+    const dishes = this.dishRepository.byRestaurantId(restaurantId);
+    this.logger.info(
+      { restaurantId, count: dishes.length, page: q.page ?? 1 },
+      'Fetched paginated menu dishes for restaurant',
+    );
+    return paginate(dishes, q);
   }
 
   findOne(id: number): Dish {
@@ -66,6 +77,7 @@ export class DishesService {
       restaurantId: dto.restaurantId,
       name: dto.name,
       priceSantim: dto.priceSantim,
+      available: true,
     };
 
     const saved = this.dishRepository.save(dish);

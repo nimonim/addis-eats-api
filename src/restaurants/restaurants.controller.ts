@@ -23,7 +23,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { Page, PageQueryDto } from '../common/pagination';
+import { DishesService } from '../dishes/dishes.service';
+import { DishDto } from '../dishes/dto/dish.dto';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { AREAS, Area, Restaurant } from './restaurant.types';
 import { RestaurantsService } from './restaurants.service';
@@ -33,7 +37,10 @@ import { RestaurantsService } from './restaurants.service';
 @ApiSecurity('x-api-key')
 @Controller('restaurants')
 export class RestaurantsController {
-  constructor(private readonly restaurantsService: RestaurantsService) {}
+  constructor(
+    private readonly restaurantsService: RestaurantsService,
+    private readonly dishesService: DishesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List all restaurants, optionally filtered by area' })
@@ -55,6 +62,21 @@ export class RestaurantsController {
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
   findOpen(): Restaurant[] {
     return this.restaurantsService.findOpen();
+  }
+
+  @Public()
+  @Get(':id/dishes')
+  @ApiOperation({ summary: 'List paginated menu dishes for a restaurant' })
+  @ApiParam({ name: 'id', type: Number, example: 1 })
+  @ApiOkResponse({ description: 'Paginated list of menu dishes returned.' })
+  @ApiBadRequestResponse({ description: 'Restaurant ID or query parameters invalid.' })
+  @ApiNotFoundResponse({ description: 'Restaurant with the given ID was not found.' })
+  async findDishes(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() q: PageQueryDto,
+  ): Promise<Page<DishDto>> {
+    await Promise.resolve(this.restaurantsService.findOne(id));
+    return this.dishesService.findByRestaurant(id, q);
   }
 
   @Get(':id')
