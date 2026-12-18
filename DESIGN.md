@@ -1,0 +1,257 @@
+# Addis Eats API — System Design (`DESIGN.md`)
+
+## 1. Purpose and Scope
+
+Addis Eats API is a modular NestJS REST backend powering an Addis Ababa food delivery platform. It manages neighborhood restaurant discovery, santim-denominated menus, TeleBirr-validated customer orders with server-side pricing, role-based access control across customers, couriers, restaurant owners, and staff, asynchronous support-ticket classification, and non-blocking email notifications.
+
+Intentionally out of scope for Module 4 are live third-party payment gateway integrations (TeleBirr/Chapa callbacks and settlement), durable external database persistence (PostgreSQL/Prisma is deferred to Module 5), distributed Redis-backed caching/throttling adapters, real SMTP relay delivery in non-production environments, and APM/OpenTelemetry metrics.
+
+---
+
+## 2. Data Model
+
+### Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    USER ||--o{ ORDER : "places (customerId)"
+    USER |o--o{ ORDER : "delivers (courierId, nullable)"
+    USER |o--o| RESTAURANT : "owns (restaurantId, nullable)"
+    USER ||--o{ SUPPORT_MESSAGE : "submits (userId)"
+    RESTAURANT ||--o{ DISH : "offers (restaurantId)"
+    RESTAURANT ||--o{ ORDER : "fulfills (restaurantId)"
+    ORDER ||--|{ ORDER_LINE : "contains (orderId)"
+    DISH ||--o{ ORDER_LINE : "snapshot ref (dishId)"
+    ORDER |o--o{ SUPPORT_MESSAGE : "relates to (orderId, nullable)"
+
+    USER {
+        int id PK
+        string name
+        string email UK
+        string phone
+        enum role "customer|courier|restaurant|staff"
+        int restaurantId FK "nullable"
+        string passwordHash
+    }
+    RESTAURANT {
+        int id PK
+        string name
+        enum area "Bole|Kazanchis|Piassa|Megenagna"
+        boolean isOpen
+        string ownerEmail
+    }
+    DISH {
+        int id PK
+        int restaurantId FK
+        string name
+        int priceSantim
+    }
+    ORDER {
+        int id PK
+        int customerId FK
+        int courierId FK "nullable"
+        int restaurantId FK
+        string phone
+        int totalSantim
+        enum status "PENDING|PREPARING|ON_THE_WAY|DELIVERED|CANCELLED"
+        boolean isScheduled
+        datetime scheduledFor "nullable"
+        datetime createdAt
+    }
+    ORDER_LINE {
+        int id PK
+        int orderId FK
+        int dishId FK
+        string dishName "snapshot"
+        int unitPriceSantim "snapshot"
+        int quantity
+        int lineTotalSantim "snapshot"
+    }
+    SUPPORT_MESSAGE {
+        int id PK
+        int userId FK
+        int orderId FK "nullable"
+        string subject
+        string message
+        enum category "DELIVERY|PAYMENT|ORDER_ISSUE|GENERAL|null"
+        datetime createdAt
+        datetime categorizedAt "nullable"
+    }
+```
+
+### System Invariants
+
+| Invariant | Enforcing File / Layer | Status |
+| --- | --- | --- |
+| `totalSantim` computed server-side from dish prices; client `totalSantim` rejected | `CreateOrderDto` (DTO), `ValidationPipe` (`app.module.ts`), `OrdersService.create` + `money.util.ts` (Service) | Enforced |
+| `priceSantim` is an integer between `1` and `10,000,000` (100,000 ETB) | `IsSantimConstraint` (`src/common/validators/is-santim.validator.ts`), `CreateDishDto` (DTO) | Enforced |
+| `phone` matches Ethiopian TeleBirr format `/^(?:\+251\|0)9\d{8}$/` | `IsTeleBirrNumber` (`src/common/validators/is-telebirr-number.validator.ts`), `CreateOrderDto`, `RegisterDto` (DTO) | Enforced |
+| `scheduledFor` required and must be future `Date` when `isScheduled` is `true` | `ScheduledNeedsTimeConstraint` (`src/common/validators/scheduled-needs-time.validator.ts`), `CreateOrderDto` (DTO) | Enforced |
+| Order creation guard order: restaurant exists (`404`) -> open (`409`) -> menu match (`422`) | `OrdersService.create` (`src/orders/orders.service.ts`) (Service) | Enforced |
+| Customers read only own orders; stranger `GET /orders/:id` masked as `404` | `OrdersService.findAll`, `OrdersService.findOne` (`src/orders/orders.service.ts`) (Service) | Enforced |
+| Customers may `DELETE /orders/:id` only on own `PENDING` orders (`403` otherwise) | `OrdersService.deleteOrCancel` (`src/orders/orders.service.ts`) (Service) | Enforced |
+| Self-registration always assigns `customer`; client `roles` rejected (`400`) | `RegisterDto` + `ValidationPipe` (`forbidNonWhitelisted`), `AuthService.register` (Service) | Enforced |
+| Confirmation email recipient resolved server-side and idempotent per `order-confirmed:${id}` | `NotificationsService.orderPlaced` (`src/notifications/notifications.service.ts`) (Service) | Enforced |
+| Relational FK uniqueness/cascade constraints (`email` UK, `order_lines` FK, `courierId`) | Target DB layer (Module 5) — currently in-memory `Map` stores without `courierId` | Gap (see Sec. 7) |
+
+### Order Status Machine
+
+Any transition not listed below throws `InvalidTransitionError` and returns **HTTP 409 Conflict**. Terminal states (`DELIVERED`, `CANCELLED`) permit zero outbound transitions.
+
+| # | From | To | Permitted Role / Rule | Failure Status |
+| --- | --- | --- | --- | --- |
+| 1 | `PENDING` | `PREPARING` | `restaurant` (Restaurant accepts) | `409` / `403` |
+| 2 | `PENDING` | `CANCELLED` | `customer` (Customer cancels own pending order) | `409` / `403` |
+| 3 | `PENDING` | `CANCELLED` | `restaurant` (Restaurant refuses order) | `409` / `403` |
+| 4 | `PREPARING` | `ON_THE_WAY` | `courier` (Courier collects order) | `409` / `403` |
+| 5 | `PREPARING` | `CANCELLED` | `restaurant` (Restaurant only) | `409` / `403` |
+| 6 | `ON_THE_WAY` | `DELIVERED` | `courier` (Courier completes delivery) | `409` / `403` |
+| — | `DELIVERED` | *(none)* | Terminal state | `409` |
+| — | `CANCELLED` | *(none)* | Terminal state | `409` |
+
+### Field Mapping Table (`User` & `Order`)
+
+| Entity Field | Target DB Table / Column | Input / Output DTO Field |
+| --- | --- | --- |
+| `User.id` | `users.id` | `AuthUserDto.id` (out) |
+| `User.name` / `email` / `phone` | `users.name` / `email` / `phone` | `RegisterDto` (in) / `AuthUserDto` (out) |
+| `User.role` / `restaurantId` | `users.role` / `users.restaurant_id` | Not accepted on `RegisterDto`; `AuthUserDto.role` (out) |
+| `User.passwordHash` | `users.password_hash` | `RegisterDto.password` / `LoginDto.password` (in only, omitted out) |
+| `Order.id` / `restaurantId` | `orders.id` / `orders.restaurant_id` | `OrderResponseDto.id` / `CreateOrderDto.restaurantId` |
+| `Order.userId` (target `customerId`) / `courierId` | `orders.customer_id` / `orders.courier_id` | Derived from JWT `sub` (`userId` out; `courierId` gap) |
+| `Order.phone` / `totalSantim` / `status` | `orders.phone` / `orders.total_santim` / `orders.status` | `CreateOrderDto.phone`; `totalSantim` & `status` server-derived (`OrderResponseDto`) |
+| `Order.lines[]` (`unitPriceSantim`, `quantity`, `dishId`) | `order_lines` (`unit_price_santim`, `quantity`, `dish_id`) | `CreateOrderDto.lines` (`OrderLineDto[]`) / `OrderResponseDto.lines` (`OrderLineResponseDto[]`) |
+| `Order.isScheduled` / `scheduledFor` / `createdAt` | `orders.is_scheduled` / `scheduled_for` / `created_at` | `CreateOrderDto.isScheduled`, `scheduledFor` / `OrderResponseDto` |
+
+---
+
+## 3. API Endpoint Contract
+
+All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/api/docs`, disabled when `NODE_ENV=production`).
+
+| Route | Method | Auth & Role Required | Success Status & Response DTO Shape | Refusal Status Codes |
+| --- | --- | --- | --- | --- |
+| `/api/v1/auth/register` | `POST` | `@Public()` | `201` — `AuthUserDto` | `400`, `409`, `429` |
+| `/api/v1/auth/login` | `POST` | `@Public()` | `200` — `AuthResponseDto` (`accessToken`, `refreshToken`, `user`) | `400`, `401`, `429` |
+| `/api/v1/restaurants` | `GET` | Bearer JWT (any role) | `200` — `Restaurant[]` (optional `?area`) | `401`, `429` |
+| `/api/v1/restaurants/open` | `GET` | Bearer JWT (any role) | `200` — `Restaurant[]` | `401`, `429` |
+| `/api/v1/restaurants/:id` | `GET` | Bearer JWT (any role) | `200` — `Restaurant` | `400`, `401`, `404`, `429` |
+| `/api/v1/restaurants` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `Restaurant` | `400`, `401`, `403`, `429` |
+| `/api/v1/dishes` | `GET` | Bearer JWT (any role) | `200` — `Dish[]` (optional `?restaurantId`) | `400`, `401`, `429` |
+| `/api/v1/dishes/:id` | `GET` | Bearer JWT (any role) | `200` — `Dish` | `400`, `401`, `404`, `429` |
+| `/api/v1/dishes` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `Dish` | `400`, `401`, `403`, `429` |
+| `/api/v1/orders` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `OrderResponseDto[]` | `401`, `429` |
+| `/api/v1/orders/:id` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `429` |
+| `/api/v1/orders` | `POST` | Bearer JWT (any role; optional `Idempotency-Key`) | `201` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `422`, `429` |
+| `/api/v1/orders/:id/status` | `PATCH` | Bearer JWT + `@Roles('staff')` | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/orders/:id/cancel` | `POST` | Bearer JWT (customer: own; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `429` |
+| `/api/v1/orders/:id` | `DELETE` | Bearer JWT (customer: own `PENDING`; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/support-messages` | `POST` | Bearer JWT (any role) | `201` — `SupportMessage` (`category: null`) | `400`, `401`, `429` |
+| `/api/v1/support-messages/:id` | `GET` | Bearer JWT (customer: own; staff: any) | `200` — `SupportMessage` | `400`, `401`, `404`, `429` |
+| `/api/v1/health` | `GET` | `@Public()` | `200` — `{ status: 'ok' }` | `429` |
+| `/api/v1/health/boom` | `GET` | `@Public()` (`@ApiExcludeEndpoint()`) | *(always throws for 500 masking verification)* | `500` |
+
+**Comparison with `docs/api-standard.md`:** All error responses conform to the 5-field `{ statusCode, message, path, timestamp, requestId }` contract, santim rules, and state transitions. Divergences: (1) `docs/api-standard.md` still shows `/api/orders` in its JSON example instead of `/api/v1/orders` and does not yet list `401`, `403`, `413`, or `429`; (2) `PATCH /api/v1/dishes/:id`, `PATCH /api/v1/restaurants/:id`, and `POST /api/v1/auth/refresh` are not yet implemented; (3) `/api/v1/health/boom` is a test-only failure trigger.
+
+---
+
+## 4. Architecture Document
+
+### Layer Diagram (Downward-Only Dependencies)
+
+```text
++-------------------------------------------------------------------+
+| 1. HTTP / Transport Layer                                         |
+|    main.ts (Helmet, CORS, 1MB Limit), Controllers, DTOs, Swagger  |
++-------------------------------------------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+| 2. Application Layer                                              |
+|    Guards (Throttler, JWT, Roles), Interceptors, Filters, Pipes   |
+|    Services (Auth, Restaurants, Dishes, Orders, Notifications)    |
++-------------------------------------------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+| 3. Domain Layer (imports nothing from Nest/Infra)                 |
+|    Types (Restaurant, Dish, Order, User, SupportMessage)          |
+|    State Machine (ORDER_TRANSITIONS), DomainErrors, money.util.ts |
++-------------------------------------------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+| 4. Infrastructure Layer                                           |
+|    In-Memory Repositories + seed-state.store.ts,                  |
+|    ConsoleMailerService, SmtpMailerService, Handlebars, PinoLogger|
++-------------------------------------------------------------------+
+```
+
+### Module Graph (`src/app.module.ts`)
+
+`AppModule` imports global `ConfigModule`, `ThrottlerModule`, and `LoggerModule`, plus:
+- `UsersModule` -> `AuthModule`
+- `MailModule` + `RestaurantsModule` -> `NotificationsModule`
+- `RestaurantsModule` + `DishesModule` + `NotificationsModule` -> `OrdersModule`
+- `DishesModule` imports `RestaurantsModule`
+- Standalone leaf modules: `SupportMessagesModule`, `HealthModule`, `PaymentsModule` (scaffolded)
+
+---
+
+## 5. Cross-Cutting Concerns
+
+1. **Auth:** Stateless HMAC-SHA256 Bearer JWT verified globally by `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) with `@Public()` bypass and `RolesGuard` RBAC (`src/auth/guards/roles.guard.ts`).
+2. **Error Handling:** Global `AllExceptionsFilter` (`src/common/filters/all-exceptions.filter.ts`) translates `HttpException`, `DomainError`, `413` body-limit errors, and unknown `500` errors into `{ statusCode, message, path, timestamp, requestId }`.
+3. **Logging:** `nestjs-pino` (`src/common/logging/logger.config.ts`) plus `LoggingInterceptor` (`src/common/interceptors/logging.interceptor.ts`) emit single-line JSON with `requestId` propagation and `[redacted]` censoring for tokens, passwords, phones, and emails.
+4. **Configuration:** Global `ConfigModule.forRoot` with Joi `envValidationSchema` (`src/config/env.validation.ts`) enforces startup invariants and injects `ConfigService` everywhere with zero direct `process.env` calls outside `src/config/`.
+5. **Caching:** Redis (`REDIS_URL`) is validated at startup, while current caching/idempotency (`NotificationsService.sentKeys`, `InMemoryOrderRepository.idempotencyIndex`) uses in-process memory only (Redis adapter deferred).
+6. **Metrics:** Intentionally omitted for Module 4 (no Prometheus or OpenTelemetry metric collectors are wired).
+7. **Health Checks:** Public `GET /api/v1/health` in `HealthController` (`src/health/health.controller.ts`) returns `{ status: 'ok' }`; dependency health probes (Redis/DB) are deferred to Module 5.
+8. **Tracing:** Request correlation propagates `x-request-id` (or generated UUID) across `resolveRequestId`, `PinoLogger`, and `AllExceptionsFilter` (`src/common/utils/request-id.util.ts`); distributed OpenTelemetry spans are omitted.
+
+---
+
+## 6. Architecture Decision Records (ADRs)
+
+- **D1 — Integer Santim Monetary Storage**
+  - *Context:* Floating-point ETB decimals cause rounding drift across line items, receipts, and payment reconciliation.
+  - *Decision:* Store and compute all currency fields (`priceSantim`, `unitPriceSantim`, `lineTotalSantim`, `totalSantim`) strictly as integers in santim (`1 ETB = 100 santim`), validated via `IsSantimConstraint`.
+  - *Consequence:* Eliminates rounding bugs and matches payment-gateway minor units, at the cost of requiring `formatEtb()` formatting at presentation/email boundaries.
+  - *Status:* Accepted.
+
+- **D2 — Return 404 Instead of 403 on Stranger Resource Reads**
+  - *Context:* Sequential numeric order IDs expose existence of other customers' orders if `GET /orders/:id` returns `403 Forbidden`.
+  - *Decision:* `OrdersService.findOne` and `SupportMessagesService.findOne` throw `404` when a customer requests a record owned by another user (`DELETE /orders/:id` retains `403` on unauthorized mutations).
+  - *Consequence:* Prevents resource-ID enumeration attacks (`04 Security` 1..50 probe), while slightly complicating support debugging between missing vs unauthorized IDs.
+  - *Status:* Accepted.
+
+- **D3 — Persistence Behind Repository Interfaces**
+  - *Context:* Module 4 runs in-memory while Module 5 introduces a relational database (PostgreSQL).
+  - *Decision:* Inject domain repositories via Symbol tokens (`USER_REPOSITORY`, `RESTAURANT_REPOSITORY`, `DISH_REPOSITORY`, `ORDER_REPOSITORY`, `SUPPORT_MESSAGE_REPOSITORY`) backed by `InMemory*Repository` implementations.
+  - *Consequence:* Allows swapping in database adapters without altering services or business invariants, at the cost of extra DI boilerplate and interface maintenance.
+  - *Status:* Accepted.
+
+- **D4 — Non-Blocking Notification Dispatch with Planned Retry**
+  - *Context:* Slow or failing SMTP providers must not block `POST /api/v1/orders` or fail checkout after an order is persisted.
+  - *Decision:* `NotificationsService` dispatches `mailer.send(...)` asynchronously out of the request path with idempotency keys (`order-confirmed:${id}`), catching errors via Pino while targeting queue-based retries.
+  - *Consequence:* Keeps order creation latency low and resilient to mailer outages, though without a Redis retry queue yet a transient failure leaves the idempotency key marked sent.
+  - *Status:* Proposed (partially implemented; retry queue deferred).
+
+- **D5 — Exclude Third-Party Payment Gateways from Module 4**
+  - *Context:* Live TeleBirr/Chapa integrations require external sandbox credentials, webhook signature verification, and durable transaction logs.
+  - *Decision:* Scaffold `PaymentsModule` as an empty module and reserve `PaymentDeclinedError` (`402`) in the exception filter while keeping payment callbacks out of Module 4 scope.
+  - *Consequence:* Keeps Module 4 deterministic and testable offline via Newman/Jest, while deferring real checkout settlement and webhook verification to Module 5+.
+  - *Status:* Accepted.
+
+---
+
+## 7. Known Divergences
+
+| This document says | The code does | `GAPS.md` Ref | Target Date |
+| --- | --- | --- | --- |
+| Entities (`User`, `Restaurant`, `Dish`, `Order`, `OrderLine`, `SupportMessage`) persist in a relational DB with `Order.courierId`. | Repositories use in-memory `Map` stores hydrated from `./tmp/seed-state.json`; `Order` has `userId` only (`courierId` absent). | Gap 1 | Day 72 |
+| Order status transitions enforce per-role ownership (`restaurant` accepts/refuses, `courier` collects/delivers). | `PATCH /api/v1/orders/:id/status` uses `@Roles('staff')` uniformly (`src/orders/orders.controller.ts`); `restaurant`/`courier` cannot transition orders. | Gap 1 / Gap 4 | Day 72 |
+| Failed email notifications are retried rather than permanently dropped (`D4`). | `NotificationsService.dispatchOrderEmail` adds `idempotencyKey` to `sentKeys` before `mailer.send(...).catch(...)` and logs errors without retrying. | Gap 1 | Day 73 |
+| Rate limiting and refresh tokens use shared Redis state (`REDIS_URL`) with global revocation. | `ThrottlerModule` and `LoginRateLimiterService` use process-local `Map` counters; `AuthService` issues stateless refresh JWTs without `/auth/refresh` or revocation. | Gap 2, Gap 5 | Day 73 |
+| Full resource endpoints exist (`PATCH /dishes/:id`, `PATCH /restaurants/:id`) and `docs/api-standard.md` reflects `/api/v1`. | `DishesController` and `RestaurantsController` lack `PATCH` routes; `/api/v1/health/boom` is exposed for 500 testing; `docs/api-standard.md` still shows `/api/orders`. | Gap 4 | Day 74 |
+| `UPLOAD_DIR` supports media uploads with orphan file sweeps verified above 50 files. | `UPLOAD_DIR` is Joi-validated in `env.validation.ts`, but no upload endpoint or >50-file sweep stress test exists yet. | Gap 3 | Day 74 |
