@@ -133,17 +133,20 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 | --- | --- | --- | --- | --- |
 | `/api/v1/auth/register` | `POST` | `@Public()` | `201` — `AuthUserDto` | `400`, `409`, `429` |
 | `/api/v1/auth/login` | `POST` | `@Public()` | `200` — `AuthResponseDto` (`accessToken`, `refreshToken`, `user`) | `400`, `401`, `429` |
-| `/api/v1/restaurants` | `GET` | Bearer JWT (any role) | `200` — `Restaurant[]` (optional `?area`) | `401`, `429` |
-| `/api/v1/restaurants/open` | `GET` | Bearer JWT (any role) | `200` — `Restaurant[]` | `401`, `429` |
+| `/api/v1/auth/logout` | `POST` | Bearer JWT (any role) | `204` — *(no content; clears user `refreshTokenHash`)* | `401`, `429` |
+| `/api/v1/restaurants` | `GET` | Bearer JWT (any role) | `200` — `Page<Restaurant>` (optional `?area`, `page`, `pageSize`) | `400`, `401`, `429` |
+| `/api/v1/restaurants/open` | `GET` | Bearer JWT (any role) | `200` — `Page<Restaurant>` (`page`, `pageSize`) | `400`, `401`, `429` |
+| `/api/v1/restaurants/:id/dishes` | `GET` | `@Public()` | `200` — `Page<DishDto>` (`page`, `pageSize`) | `400`, `404`, `429` |
 | `/api/v1/restaurants/:id` | `GET` | Bearer JWT (any role) | `200` — `Restaurant` | `400`, `401`, `404`, `429` |
 | `/api/v1/restaurants` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `Restaurant` | `400`, `401`, `403`, `429` |
-| `/api/v1/dishes` | `GET` | Bearer JWT (any role) | `200` — `Dish[]` (optional `?restaurantId`) | `400`, `401`, `429` |
-| `/api/v1/dishes/:id` | `GET` | Bearer JWT (any role) | `200` — `Dish` | `400`, `401`, `404`, `429` |
-| `/api/v1/dishes` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `Dish` | `400`, `401`, `403`, `429` |
-| `/api/v1/orders` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `OrderResponseDto[]` | `401`, `429` |
+| `/api/v1/dishes` | `GET` | Bearer JWT (any role) | `200` — `Page<DishDto>` (optional `?restaurantId`, `page`, `pageSize`) | `400`, `401`, `429` |
+| `/api/v1/dishes/:id` | `GET` | Bearer JWT (any role) | `200` — `DishDto` | `400`, `401`, `404`, `429` |
+| `/api/v1/dishes` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `DishDto` | `400`, `401`, `403`, `429` |
+| `/api/v1/dishes/:id` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'staff')` + `@CheckPolicy('manage')` | `200` — `DishDto` (`UpdateDishDto`) | `400`, `401`, `403`, `404`, `429` |
+| `/api/v1/orders` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `Page<OrderResponseDto>` (`page`, `pageSize`) | `400`, `401`, `429` |
 | `/api/v1/orders/:id` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `429` |
-| `/api/v1/orders` | `POST` | Bearer JWT (any role; optional `Idempotency-Key`) | `201` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `422`, `429` |
-| `/api/v1/orders/:id/status` | `PATCH` | Bearer JWT + `@Roles('staff')` | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/orders` | `POST` | Bearer JWT (any role; optional `Idempotency-Key`) | `201` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `429` |
+| `/api/v1/orders/:id/status` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'courier', 'customer', 'staff')` (`TRANSITIONS`) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
 | `/api/v1/orders/:id/cancel` | `POST` | Bearer JWT (customer: own; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `429` |
 | `/api/v1/orders/:id` | `DELETE` | Bearer JWT (customer: own `PENDING`; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
 | `/api/v1/support-messages` | `POST` | Bearer JWT (any role) | `201` — `SupportMessage` (`category: null`) | `400`, `401`, `429` |
@@ -151,7 +154,7 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 | `/api/v1/health` | `GET` | `@Public()` | `200` — `{ status: 'ok' }` | `429` |
 | `/api/v1/health/boom` | `GET` | `@Public()` (`@ApiExcludeEndpoint()`) | *(always throws for 500 masking verification)* | `500` |
 
-**Comparison with `docs/api-standard.md`:** All error responses conform to the 5-field `{ statusCode, message, path, timestamp, requestId }` contract, santim rules, and state transitions. Divergences: (1) `docs/api-standard.md` still shows `/api/orders` in its JSON example instead of `/api/v1/orders` and does not yet list `401`, `403`, `413`, or `429`; (2) `PATCH /api/v1/dishes/:id`, `PATCH /api/v1/restaurants/:id`, and `POST /api/v1/auth/refresh` are not yet implemented; (3) `/api/v1/health/boom` is a test-only failure trigger.
+**Comparison with `docs/api-standard.md`:** All error responses conform to the 5-field `{ statusCode, message, path, timestamp, requestId }` contract, integer `*Santim` rules, `Page<T>` collection envelopes, and state transitions. Remaining gaps: (1) `docs/api-standard.md` still shows `/api/orders` in its JSON example instead of `/api/v1/orders` and omits `401`, `403`, `413`, `429`; (2) `PATCH /api/v1/restaurants/:id` and `POST /api/v1/auth/refresh` are not yet implemented; (3) `/api/v1/health/boom` is a test-only failure trigger.
 
 ---
 
@@ -191,9 +194,9 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 
 `AppModule` imports global `ConfigModule`, `ThrottlerModule`, and `LoggerModule`, plus:
 - `UsersModule` -> `AuthModule`
+- `RestaurantsCoreModule` -> `DishesModule` -> `RestaurantsModule` (avoids circular dependency without `forwardRef`)
 - `MailModule` + `RestaurantsModule` -> `NotificationsModule`
 - `RestaurantsModule` + `DishesModule` + `NotificationsModule` -> `OrdersModule`
-- `DishesModule` imports `RestaurantsModule`
 - Standalone leaf modules: `SupportMessagesModule`, `HealthModule`, `PaymentsModule` (scaffolded)
 
 ---
@@ -249,9 +252,10 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 
 | This document says | The code does | `GAPS.md` Ref | Target Date |
 | --- | --- | --- | --- |
-| Entities (`User`, `Restaurant`, `Dish`, `Order`, `OrderLine`, `SupportMessage`) persist in a relational DB with `Order.courierId`. | Repositories use in-memory `Map` stores hydrated from `./tmp/seed-state.json`; `Order` has `userId` only (`courierId` absent). | Gap 1 | Day 72 |
-| Order status transitions enforce per-role ownership (`restaurant` accepts/refuses, `courier` collects/delivers). | `PATCH /api/v1/orders/:id/status` uses `@Roles('staff')` uniformly (`src/orders/orders.controller.ts`); `restaurant`/`courier` cannot transition orders. | Gap 1 / Gap 4 | Day 72 |
+| Entities (`User`, `Restaurant`, `Dish`, `Order`, `OrderLine`, `SupportMessage`) persist in a relational DB with `Order.courierId`. | Repositories use in-memory `Map` stores hydrated from `./tmp/seed-state.json`; `Order` has `userId` only (`courierId` absent). | Gap 1 | Day 73 |
+| ~~Order status transitions enforce per-role ownership (`restaurant` accepts/refuses, `courier` collects/delivers).~~ | ~~Resolved (Day 72): `TRANSITIONS` table (`src/orders/transitions.ts`) enforces role-specific transitions on `PATCH /api/v1/orders/:id/status` with `staff` bypass.~~ | ~~Gap 4~~ | Resolved (Day 72) |
+| ~~Order creation snapshots `unitPriceSantim`, collection routes return `Page<T>`, and `priceSantim` stays integer-only.~~ | ~~Resolved (Day 72): `OrdersService.create` snapshots `unitPriceSantim` via `DishesService.findManyIn`, all collection endpoints return `Page<T>`, and `priceSantim` uses integers only.~~ | ~~Gap 4~~ | Resolved (Day 72) |
 | Failed email notifications are retried rather than permanently dropped (`D4`). | `NotificationsService.dispatchOrderEmail` adds `idempotencyKey` to `sentKeys` before `mailer.send(...).catch(...)` and logs errors without retrying. | Gap 1 | Day 73 |
-| Rate limiting and refresh tokens use shared Redis state (`REDIS_URL`) with global revocation. | `ThrottlerModule` and `LoginRateLimiterService` use process-local `Map` counters; `AuthService` issues stateless refresh JWTs without `/auth/refresh` or revocation. | Gap 2, Gap 5 | Day 73 |
-| Full resource endpoints exist (`PATCH /dishes/:id`, `PATCH /restaurants/:id`) and `docs/api-standard.md` reflects `/api/v1`. | `DishesController` and `RestaurantsController` lack `PATCH` routes; `/api/v1/health/boom` is exposed for 500 testing; `docs/api-standard.md` still shows `/api/orders`. | Gap 4 | Day 74 |
+| Rate limiting and refresh tokens use shared Redis state (`REDIS_URL`) with per-device revocation. | `ThrottlerModule` and `LoginRateLimiterService` use process-local `Map` counters; `POST /auth/logout` clears single `refreshTokenHash` globally across devices (no `/auth/refresh`). | Gap 2, Gap 5 | Day 73 |
+| ~~Full resource endpoints exist (`PATCH /dishes/:id`, `GET /restaurants/:id/dishes`, `POST /auth/logout`).~~ | ~~Resolved (Day 72) for `PATCH /dishes/:id` (`DishPolicy`), `GET /restaurants/:id/dishes`, and `POST /auth/logout`; `PATCH /restaurants/:id` and `docs/api-standard.md` `/api/v1` updates remain.~~ | Gap 4 | Day 74 |
 | `UPLOAD_DIR` supports media uploads with orphan file sweeps verified above 50 files. | `UPLOAD_DIR` is Joi-validated in `env.validation.ts`, but no upload endpoint or >50-file sweep stress test exists yet. | Gap 3 | Day 74 |

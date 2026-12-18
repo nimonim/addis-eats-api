@@ -80,29 +80,79 @@
         ]
       }
     },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "AuthController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Refresh token hash cleared."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Log out and revoke active refresh tokens across devices",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/restaurants": {
       "get": {
         "operationId": "RestaurantsController_findAll",
         "parameters": [
           {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
             "name": "area",
             "required": false,
             "in": "query",
-            "description": "Filter restaurants by Addis Ababa neighborhood",
+            "description": "Optional Addis Ababa neighborhood filter.",
             "schema": {
+              "example": "Bole",
+              "type": "string",
               "enum": [
                 "Bole",
                 "Kazanchis",
                 "Piassa",
                 "Megenagna"
-              ],
-              "type": "string"
+              ]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "List of matching restaurants returned."
+            "description": "Paginated list of matching restaurants returned."
+          },
+          "400": {
+            "description": "Query parameters invalid."
           },
           "401": {
             "description": "Authentication required."
@@ -116,7 +166,7 @@
             "bearer": []
           }
         ],
-        "summary": "List all restaurants, optionally filtered by area",
+        "summary": "List paginated restaurants, optionally filtered by area",
         "tags": [
           "restaurants"
         ]
@@ -165,10 +215,34 @@
     "/api/v1/restaurants/open": {
       "get": {
         "operationId": "RestaurantsController_findOpen",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "List of open restaurants returned."
+            "description": "Paginated list of open restaurants returned."
           },
           "401": {
             "description": "Authentication required."
@@ -182,7 +256,69 @@
             "bearer": []
           }
         ],
-        "summary": "List all currently open restaurants",
+        "summary": "List paginated currently open restaurants",
+        "tags": [
+          "restaurants"
+        ]
+      }
+    },
+    "/api/v1/restaurants/{id}/dishes": {
+      "get": {
+        "operationId": "RestaurantsController_findDishes",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of menu dishes returned."
+          },
+          "400": {
+            "description": "Restaurant ID or query parameters invalid."
+          },
+          "404": {
+            "description": "Restaurant with the given ID was not found."
+          }
+        },
+        "security": [
+          {
+            "x-api-key": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List paginated menu dishes for a restaurant",
         "tags": [
           "restaurants"
         ]
@@ -235,21 +371,45 @@
         "operationId": "DishesController_findAll",
         "parameters": [
           {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
             "name": "restaurantId",
             "required": false,
             "in": "query",
-            "description": "Filter dishes belonging to a specific restaurant ID",
+            "description": "Optional restaurant identifier filter.",
             "schema": {
+              "example": 1,
               "type": "number"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "List of matching dishes returned."
+            "description": "Paginated list of matching dishes returned."
           },
           "400": {
-            "description": "restaurantId query parameter must be an integer."
+            "description": "Query parameters invalid."
           },
           "401": {
             "description": "Authentication required."
@@ -263,7 +423,7 @@
             "bearer": []
           }
         ],
-        "summary": "List all dishes, optionally filtered by restaurant ID",
+        "summary": "List paginated dishes, optionally filtered by restaurant ID",
         "tags": [
           "dishes"
         ]
@@ -283,7 +443,14 @@
         },
         "responses": {
           "201": {
-            "description": "Dish successfully created."
+            "description": "Dish successfully created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DishDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed or referenced restaurantId does not exist."
@@ -325,7 +492,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Dish found and returned."
+            "description": "Dish found and returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DishDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Dish ID must be a valid integer."
@@ -349,22 +523,103 @@
         "tags": [
           "dishes"
         ]
+      },
+      "patch": {
+        "operationId": "DishesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dish successfully updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DishDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (e.g. disallowed restaurantId)."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Insufficient policy permissions for this dish."
+          },
+          "404": {
+            "description": "Dish with the given ID was not found."
+          }
+        },
+        "security": [
+          {
+            "x-api-key": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a dish (owning restaurant or staff)",
+        "tags": [
+          "dishes"
+        ]
       }
     },
     "/api/v1/orders": {
       "get": {
         "operationId": "OrdersController_findAll",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "List of orders returned.",
+            "description": "Paginated list of orders returned.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OrderResponseDto"
-                  }
+                  "$ref": "#/components/schemas/Page"
                 }
               }
             }
@@ -381,7 +636,7 @@
             "bearer": []
           }
         ],
-        "summary": "List orders visible to the authenticated user",
+        "summary": "List paginated orders visible to the authenticated user",
         "tags": [
           "Orders"
         ]
@@ -619,7 +874,7 @@
             "bearer": []
           }
         ],
-        "summary": "Transition an order to a new delivery status (staff only)",
+        "summary": "Transition an order to a new delivery status per role rules",
         "tags": [
           "Orders"
         ]
@@ -960,6 +1215,38 @@
           "area"
         ]
       },
+      "DishDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1
+          },
+          "restaurantId": {
+            "type": "number",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Doro Wat"
+          },
+          "priceSantim": {
+            "type": "number",
+            "example": 24000
+          },
+          "available": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "restaurantId",
+          "name",
+          "priceSantim",
+          "available"
+        ]
+      },
       "CreateDishDto": {
         "type": "object",
         "properties": {
@@ -985,6 +1272,58 @@
           "name",
           "priceSantim",
           "restaurantId"
+        ]
+      },
+      "UpdateDishDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Updated display name of the dish (2 to 80 characters).",
+            "example": "Special Doro Wat",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "priceSantim": {
+            "type": "number",
+            "description": "Updated integer price in santim (minimum 1).",
+            "example": 25500,
+            "minimum": 1
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether the dish is currently available on the menu.",
+            "example": false
+          }
+        }
+      },
+      "Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 6
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
         ]
       },
       "OrderUserResponseDto": {
