@@ -23,7 +23,10 @@ export class InMemoryDishRepository implements DishRepository {
     );
     const seedList = snapshot?.dishes ?? DISHES_SEED;
     for (const dish of seedList) {
-      this.store.set(dish.id, { ...dish });
+      this.store.set(dish.id, {
+        ...dish,
+        available: dish.available ?? true,
+      });
     }
   }
 

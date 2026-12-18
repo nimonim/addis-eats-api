@@ -1,18 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
-  DishNotOnMenuError,
   InvalidTransitionError,
   OrderDeletionForbiddenError,
   OrderNotFoundError,
   RestaurantClosedError,
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
-import {
-  calculateLineTotalSantim,
-  calculateOrderTotalSantim,
-} from '../common/utils/money.util';
-import { DISH_REPOSITORY, DishRepository } from '../dishes/dishes.repository';
+import { calculateLineTotalSantim } from '../common/utils/money.util';
+import { DishesService } from '../dishes/dishes.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Restaurant } from '../restaurants/restaurant.types';
 import {
@@ -46,8 +42,7 @@ export class OrdersService {
     private readonly orderRepository: OrderRepository,
     @Inject(RESTAURANT_REPOSITORY)
     private readonly restaurantRepository: RestaurantRepository,
-    @Inject(DISH_REPOSITORY)
-    private readonly dishRepository: DishRepository,
+    private readonly dishesService: DishesService,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -119,19 +114,29 @@ export class OrdersService {
       throw new RestaurantClosedError(restaurant.id);
     }
 
-    // 3. Check relationships (422)
-    const resolvedLines: OrderLine[] = [];
-    for (const lineDto of dto.lines) {
-      const dish = this.dishRepository.byId(lineDto.dishId);
-      if (!dish || dish.restaurantId !== restaurant.id) {
-        this.logger.warn(
-          { dishId: lineDto.dishId, restaurantId: restaurant.id },
-          'Order rejected: dish not on restaurant menu',
-        );
-        throw new DishNotOnMenuError(lineDto.dishId, restaurant.id);
-      }
+    // 3. Check menu membership & capture snapshot unit prices (400)
+    const uniqueDishIds = Array.from(
+      new Set(dto.lines.map((line) => line.dishId)),
+    );
+    const dishes = this.dishesService.findManyIn(
+      dto.restaurantId,
+      uniqueDishIds,
+    );
+    if (dishes.length !== uniqueDishIds.length) {
+      this.logger.warn(
+        { restaurantId: restaurant.id, requestedDishIds: uniqueDishIds },
+        'Order rejected: a dish is not on that menu',
+      );
+      throw new BadRequestException('A dish is not on that menu');
+    }
 
-      resolvedLines.push({
+    const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
+    const resolvedLines: OrderLine[] = dto.lines.map((lineDto) => {
+      const dish = dishById.get(lineDto.dishId);
+      if (!dish) {
+        throw new BadRequestException('A dish is not on that menu');
+      }
+      return {
         dishId: dish.id,
         dishName: dish.name,
         unitPriceSantim: dish.priceSantim,
@@ -140,12 +145,13 @@ export class OrdersService {
           dish.priceSantim,
           lineDto.quantity,
         ),
-      });
-    }
+      };
+    });
 
-    // 4. Perform calculation & persistence
-    const totalSantim = calculateOrderTotalSantim(
-      resolvedLines.map((line) => line.lineTotalSantim),
+    // 4. Perform server-side total calculation & persistence
+    const totalSantim = resolvedLines.reduce(
+      (sum, line) => sum + line.unitPriceSantim * line.quantity,
+      0,
     );
 
     const existing = this.orderRepository.all();

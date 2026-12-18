@@ -47,6 +47,13 @@ export class DishesService {
     return paginate(dishes, q);
   }
 
+  findManyIn(restaurantId: number, dishIds: readonly number[]): Dish[] {
+    const idSet = new Set(dishIds);
+    return this.dishRepository
+      .byRestaurantId(restaurantId)
+      .filter((dish) => dish.available !== false && idSet.has(dish.id));
+  }
+
   findOne(id: number): Dish {
     const dish = this.dishRepository.byId(id);
     if (!dish) {

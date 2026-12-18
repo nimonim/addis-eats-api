@@ -1,6 +1,6 @@
+import { BadRequestException } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import {
-  DishNotOnMenuError,
   InvalidTransitionError,
   OrderDeletionForbiddenError,
   OrderNotFoundError,
@@ -8,6 +8,7 @@ import {
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
 import { InMemoryDishRepository } from '../dishes/dishes.repository';
+import { DishesService } from '../dishes/dishes.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InMemoryRestaurantRepository } from '../restaurants/restaurants.repository';
 import { AuthenticatedUser } from '../users/user.types';
@@ -25,6 +26,8 @@ function createLoggerStub(): PinoLogger {
 
 describe('OrdersService', () => {
   let service: OrdersService;
+  let dishesService: DishesService;
+  let dishRepo: InMemoryDishRepository;
   let notifications: { orderPlaced: jest.Mock; orderStatusChanged: jest.Mock };
 
   const customer1: AuthenticatedUser = {
@@ -48,16 +51,23 @@ describe('OrdersService', () => {
       orderPlaced: jest.fn(),
       orderStatusChanged: jest.fn(),
     };
+    const restaurantRepo = new InMemoryRestaurantRepository();
+    dishRepo = new InMemoryDishRepository();
+    dishesService = new DishesService(
+      createLoggerStub(),
+      dishRepo,
+      restaurantRepo,
+    );
     service = new OrdersService(
       createLoggerStub(),
       new InMemoryOrderRepository(),
-      new InMemoryRestaurantRepository(),
-      new InMemoryDishRepository(),
+      restaurantRepo,
+      dishesService,
       notifications as unknown as NotificationsService,
     );
   });
 
-  it('enforces create guard order: 404 -> 409 -> 422 -> calculate & persist', () => {
+  it('enforces create guard order (404 -> 409 -> 400 menu mismatch) and snapshots unitPriceSantim', () => {
     expect(() =>
       service.create(
         {
@@ -92,7 +102,7 @@ describe('OrdersService', () => {
         undefined,
         customer1,
       ),
-    ).toThrow(DishNotOnMenuError);
+    ).toThrow(BadRequestException);
 
     const created = service.create(
       {
@@ -107,8 +117,18 @@ describe('OrdersService', () => {
       customer1,
     );
     expect(created.totalSantim).toBe(60000);
-    expect(created.status).toBe('PENDING');
+    expect(created.lines[0].unitPriceSantim).toBe(24000);
     expect(notifications.orderPlaced).toHaveBeenCalledWith(created);
+
+    // Updating catalogue price later must not alter existing order snapshot
+    const dish1 = dishRepo.byId(1);
+    expect(dish1).toBeDefined();
+    if (dish1) {
+      dishesService.update(dish1, { priceSantim: 35000 });
+    }
+    const fetched = service.findOne(created.id, customer1);
+    expect(fetched.lines[0].unitPriceSantim).toBe(24000);
+    expect(fetched.totalSantim).toBe(60000);
   });
 
   it('enforces status transitions and customer ownership rules', () => {
