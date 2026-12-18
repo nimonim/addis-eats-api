@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "Addis Eats API - Day 69 Automated Suite",
+    "name": "Addis Eats API - Day 72 Automated Suite",
     "_postman_id": "d69a4b2c-1e3f-4a5b-9c8d-addiseats0069",
-    "description": "End-to-end API, RBAC, security attack, and async workflow suite for Addis Eats API.",
+    "description": "End-to-end API, RBAC, pagination, policy, security attack, and async workflow suite for Addis Eats API.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -194,7 +194,7 @@
       "name": "01 Restaurants",
       "item": [
         {
-          "name": "List restaurants",
+          "name": "List restaurants (paginated)",
           "event": [
             {
               "listen": "test",
@@ -204,11 +204,12 @@
                   "pm.test('List restaurants succeeds with HTTP 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Restaurants list contains seeded open and closed entries', function () {",
+                  "pm.test('Restaurants response returns Page<Restaurant> with open and closed entries', function () {",
                   "  const body = pm.response.json();",
-                  "  pm.expect(body).to.be.an('array').and.not.empty;",
-                  "  const open = body.find((r) => r.isOpen === true);",
-                  "  const closed = body.find((r) => r.isOpen === false);",
+                  "  pm.expect(body).to.include.keys('items', 'total', 'page', 'pageSize');",
+                  "  pm.expect(body.items).to.be.an('array').and.not.empty;",
+                  "  const open = body.items.find((r) => r.isOpen === true);",
+                  "  const closed = body.items.find((r) => r.isOpen === false);",
                   "  pm.expect(open).to.be.an(\"object\");",
                   "  pm.expect(closed).to.be.an(\"object\");",
                   "  pm.environment.set('openRestaurantId', String(open.id));",
@@ -238,22 +239,24 @@
           }
         },
         {
-          "name": "List dishes for open restaurant",
+          "name": "List public restaurant menu dishes (Page<DishDto>)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('List dishes for open restaurant succeeds with HTTP 200 OK', function () {",
+                  "pm.test('Public restaurant menu endpoint succeeds with HTTP 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Dishes list provides a valid dish ID and santim price', function () {",
+                  "pm.test('Menu returns Page<DishDto> with integer priceSantim', function () {",
                   "  const body = pm.response.json();",
-                  "  pm.expect(body).to.be.an('array').and.not.empty;",
-                  "  pm.expect(Number.isInteger(body[0].priceSantim)).to.be.true;",
-                  "  pm.environment.set('openDishId', String(body[0].id));",
-                  "  pm.environment.set('openDishPriceSantim', String(body[0].priceSantim));",
+                  "  pm.expect(body).to.include.keys('items', 'total', 'page', 'pageSize');",
+                  "  pm.expect(body.items).to.be.an('array').and.not.empty;",
+                  "  const b = body.items[0];",
+                  "  pm.expect(Number.isInteger(b.priceSantim)).to.be.true;",
+                  "  pm.environment.set('openDishId', String(b.id));",
+                  "  pm.environment.set('openDishPriceSantim', String(b.priceSantim));",
                   "});"
                 ]
               }
@@ -268,19 +271,63 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/dishes?restaurantId={{openRestaurantId}}",
+              "raw": "{{baseUrl}}/restaurants/{{openRestaurantId}}/dishes",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "restaurants",
+                "{{openRestaurantId}}",
                 "dishes"
-              ],
-              "query": [
-                {
-                  "key": "restaurantId",
-                  "value": "{{openRestaurantId}}"
-                }
               ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Restaurant menu - parent not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing parent restaurant menu lookup returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Missing parent restaurant menu lookup returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants/999999/dishes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "restaurants",
+                "999999",
+                "dishes"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
             }
           }
         },
@@ -364,6 +411,69 @@
               ]
             }
           }
+        },
+        {
+          "name": "Update dish as staff (PATCH /dishes/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Staff updating dish succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Updated dish preserves integer priceSantim', function () {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(Number.isInteger(b.priceSantim)).to.be.true;",
+                  "  pm.environment.set('openDishPriceSantim', String(b.priceSantim));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes/{{openDishId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dishes",
+                "{{openDishId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"available\": true,\n  \"priceSantim\": 24000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -393,11 +503,13 @@
                   "pm.test('Place order succeeds with HTTP 201 Created', function () {",
                   "  pm.response.to.have.status(201);",
                   "});",
-                  "pm.test('Order persists orderId and calculates integer totalSantim', function () {",
+                  "pm.test('Order persists orderId and captures integer unitPriceSantim & totalSantim', function () {",
                   "  const body = pm.response.json();",
                   "  const unitPrice = Number(pm.environment.get('openDishPriceSantim'));",
                   "  const qty = Number(pm.variables.get('iterQuantity'));",
                   "  pm.expect(Number.isInteger(body.totalSantim)).to.be.true;",
+                  "  pm.expect(Number.isInteger(body.lines[0].unitPriceSantim)).to.be.true;",
+                  "  pm.expect(body.lines[0].unitPriceSantim).to.eql(unitPrice);",
                   "  pm.expect(body.totalSantim).to.eql(unitPrice * qty);",
                   "  pm.expect(body.status).to.eql('PENDING');",
                   "  pm.environment.set('orderId', String(body.id));",
@@ -478,7 +590,7 @@
           }
         },
         {
-          "name": "List my orders",
+          "name": "List my orders (paginated)",
           "event": [
             {
               "listen": "test",
@@ -488,11 +600,12 @@
                   "pm.test('List my orders succeeds with HTTP 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Own orders list includes the created order', function () {",
+                  "pm.test('Paginated orders list includes the created order', function () {",
                   "  const body = pm.response.json();",
                   "  const targetId = Number(pm.environment.get('orderId'));",
-                  "  pm.expect(body).to.be.an('array');",
-                  "  pm.expect(body.some((o) => o.id === targetId)).to.be.true;",
+                  "  pm.expect(body).to.include.keys('items', 'total', 'page', 'pageSize');",
+                  "  pm.expect(body.items).to.be.an('array');",
+                  "  pm.expect(body.items.some((o) => o.id === targetId)).to.be.true;",
                   "});"
                 ]
               }
@@ -507,12 +620,22 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/orders",
+              "raw": "{{baseUrl}}/orders?page=1&pageSize=50",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "orders"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "50"
+                }
               ]
             }
           }
@@ -614,7 +737,7 @@
       "name": "03 Access Control",
       "item": [
         {
-          "name": "List dishes for closed restaurant (setup dish)",
+          "name": "List dishes for closed restaurant (paginated setup dish)",
           "event": [
             {
               "listen": "test",
@@ -624,10 +747,13 @@
                   "pm.test('List dishes for closed restaurant succeeds with HTTP 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Extracts dish ID from closed restaurant for cross-menu validation test', function () {",
+                  "pm.test('Extracts dish ID from closed restaurant with integer priceSantim', function () {",
                   "  const body = pm.response.json();",
-                  "  pm.expect(body).to.be.an('array').and.not.empty;",
-                  "  pm.environment.set('closedDishId', String(body[0].id));",
+                  "  pm.expect(body).to.include.keys('items', 'total', 'page', 'pageSize');",
+                  "  pm.expect(body.items).to.be.an('array').and.not.empty;",
+                  "  const b = body.items[0];",
+                  "  pm.expect(Number.isInteger(b.priceSantim)).to.be.true;",
+                  "  pm.environment.set('closedDishId', String(b.id));",
                   "});"
                 ]
               }
@@ -709,7 +835,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251922334455\",\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": 1 }\n  ]\n}",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251955667788\",\n  \"lines\": [\n    { \"dishId\": {{openDishId}}, \"quantity\": 1 }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -797,6 +923,60 @@
                 "orders",
                 "{{strangerOrderId}}"
               ]
+            }
+          }
+        },
+        {
+          "name": "Update dish as customer (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer updating dish returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Customer updating dish returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes/{{openDishId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dishes",
+                "{{openDishId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priceSantim\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
@@ -1019,6 +1199,51 @@
               "path": [
                 "orders",
                 "{{enumOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{probeToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Logout probe customer (204 No Content)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout clears refresh token hash and returns HTTP 204', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
               ]
             },
             "auth": {
@@ -1590,20 +1815,20 @@
           }
         },
         {
-          "name": "Dish not on restaurant menu (expects 422)",
+          "name": "Dish not on restaurant menu (expects 400)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Cross-restaurant dish reference returns HTTP 422', function () {",
-                  "  pm.response.to.have.status(422);",
+                  "pm.test('Cross-restaurant dish reference returns HTTP 400', function () {",
+                  "  pm.response.to.have.status(400);",
                   "});",
                   "pm.test('Cross-restaurant dish reference returns standard error shape keys', function () {",
                   "  const body = pm.response.json();",
                   "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
-                  "  pm.expect(body.statusCode).to.eql(422);",
+                  "  pm.expect(body.statusCode).to.eql(400);",
                   "  pm.expect(body).to.not.have.property('stack');",
                   "});"
                 ]

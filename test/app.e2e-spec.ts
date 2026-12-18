@@ -10,6 +10,7 @@ import { AppModule } from '../src/app.module';
 import { Public } from '../src/auth/decorators/public.decorator';
 import { PaymentDeclinedError } from '../src/common/errors/domain.errors';
 import { ApiErrorResponse } from '../src/common/filters/all-exceptions.filter';
+import { Page } from '../src/common/pagination';
 import { Dish } from '../src/dishes/dish.types';
 import {
   MAILER_SERVICE,
@@ -22,6 +23,7 @@ import { Order } from '../src/orders/order.types';
 import { Restaurant } from '../src/restaurants/restaurant.types';
 import { buildCanonicalSeedSnapshot } from '../src/seed/seed';
 import { writeSeedSnapshot } from '../src/seed/seed-state.store';
+import { USER_REPOSITORY, UserRepository } from '../src/users/users.repository';
 
 @ApiExcludeController()
 @Controller('test-errors')
@@ -85,10 +87,14 @@ function assertErrorShape(
   expect(JSON.stringify(body)).not.toContain('at ');
 }
 
+jest.setTimeout(30000);
+
 describe('Addis Eats API (e2e)', () => {
   let app: INestApplication<App>;
   let customerToken: string;
   let staffToken: string;
+  let restaurantOwnerToken: string;
+  let courierToken: string;
 
   beforeAll(() => {
     process.env.JWT_ACCESS_SECRET ??=
@@ -123,40 +129,71 @@ describe('Addis Eats API (e2e)', () => {
       .send({ email: 'staff@addiseats.et', password: 'StaffPass123!' })
       .expect(200);
     staffToken = (staffLogin.body as LoginBody).accessToken;
-  }, 15000);
+
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'yod@example.et', password: 'StaffPass123!' })
+      .expect(200);
+    restaurantOwnerToken = (ownerLogin.body as LoginBody).accessToken;
+
+    const courierLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'kebede@example.et', password: 'StaffPass123!' })
+      .expect(200);
+    courierToken = (courierLogin.body as LoginBody).accessToken;
+  }, 30000);
 
   afterEach(async () => {
     await app.close();
   });
 
-  it('GET /api/v1/restaurants returns seeded restaurants and hides x-powered-by', async () => {
+  it('GET /api/v1/restaurants returns Page<Restaurant> and hides x-powered-by', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/restaurants')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
     expect(res.headers['x-powered-by']).toBeUndefined();
-    const body = res.body as Restaurant[];
-    expect(body).toHaveLength(2);
+    const body = res.body as Page<Restaurant>;
+    expect(body.total).toBe(2);
+    expect(body.page).toBe(1);
+    expect(body.pageSize).toBe(20);
+    expect(body.items).toHaveLength(2);
   });
 
-  it('GET /api/v1/restaurants?area=Bole filters restaurants by area', async () => {
+  it('GET /api/v1/restaurants?area=Bole filters paginated restaurants by area', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/restaurants?area=Bole')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
-    const body = res.body as Restaurant[];
-    expect(body.length).toBeGreaterThan(0);
-    expect(body.every((r) => r.area === 'Bole')).toBe(true);
+    const body = res.body as Page<Restaurant>;
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(body.items.every((r) => r.area === 'Bole')).toBe(true);
   });
 
-  it('GET /api/v1/restaurants/open returns only open restaurants', async () => {
+  it('GET /api/v1/restaurants/open returns paginated open restaurants', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/restaurants/open')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
-    const body = res.body as Restaurant[];
-    expect(body.length).toBeGreaterThan(0);
-    expect(body.every((r) => r.isOpen)).toBe(true);
+    const body = res.body as Page<Restaurant>;
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(body.items.every((r) => r.isOpen)).toBe(true);
+  });
+
+  it('GET /api/v1/restaurants/:id/dishes is @Public(), returns Page<DishDto>, and throws 404 for missing restaurant', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/restaurants/1/dishes?page=1&pageSize=2')
+      .expect(200);
+    const page = res.body as Page<Dish>;
+    expect(page.total).toBe(3);
+    expect(page.page).toBe(1);
+    expect(page.pageSize).toBe(2);
+    expect(page.items).toHaveLength(2);
+    expect(Number.isInteger(page.items[0].priceSantim)).toBe(true);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/restaurants/999/dishes')
+      .expect(404);
   });
 
   it('GET /api/v1/restaurants/99 returns 404 with 5-field error contract and requestId', async () => {
@@ -189,7 +226,7 @@ describe('Addis Eats API (e2e)', () => {
     );
   });
 
-  it('POST /api/v1/dishes enforces IsSantimConstraint and creates dish as staff', async () => {
+  it('POST /api/v1/dishes and PATCH /api/v1/dishes/:id enforce santim, DishPolicy, and non-whitelisted restaurantId', async () => {
     const invalid = await request(app.getHttpServer())
       .post('/api/v1/dishes')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -206,10 +243,51 @@ describe('Addis Eats API (e2e)', () => {
       .set('Authorization', `Bearer ${staffToken}`)
       .send({ name: 'Special Tibs', priceSantim: 38000, restaurantId: 1 })
       .expect(201);
-    expect((created.body as Dish).id).toBe(7);
+    const createdDish = created.body as Dish;
+    expect(createdDish.id).toBe(7);
+    expect(Number.isInteger(createdDish.priceSantim)).toBe(true);
+
+    // DishPolicy: owning restaurant can update own dish; customer gets 403; restaurantId rejected (400)
+    await request(app.getHttpServer())
+      .patch('/api/v1/dishes/1')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ priceSantim: 25000 })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/dishes/4')
+      .set('Authorization', `Bearer ${restaurantOwnerToken}`)
+      .send({ priceSantim: 27000 })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/dishes/1')
+      .set('Authorization', `Bearer ${restaurantOwnerToken}`)
+      .send({ restaurantId: 2 })
+      .expect(400);
+
+    const updated = await request(app.getHttpServer())
+      .patch(`/api/v1/dishes/${createdDish.id}`)
+      .set('Authorization', `Bearer ${restaurantOwnerToken}`)
+      .send({ name: 'Special Tibs Deluxe', priceSantim: 39000, available: true })
+      .expect(200);
+    expect((updated.body as Dish).name).toBe('Special Tibs Deluxe');
+    expect((updated.body as Dish).priceSantim).toBe(39000);
   });
 
-  it('POST /api/v1/orders enforces validation rules, guard order, and transitions', async () => {
+  it('POST /api/v1/auth/logout clears refreshTokenHash and returns 204', async () => {
+    const userRepo = app.get<UserRepository>(USER_REPOSITORY);
+    expect(typeof userRepo.byId(1)?.refreshTokenHash).toBe('string');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(204);
+
+    expect(userRepo.byId(1)?.refreshTokenHash).toBeNull();
+  });
+
+  it('POST /api/v1/orders enforces validation rules, guard order, and role transitions', async () => {
     const badPhone = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${customerToken}`)
@@ -284,7 +362,7 @@ describe('Addis Eats API (e2e)', () => {
       })
       .expect(409);
 
-    await request(app.getHttpServer())
+    const offMenu = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${customerToken}`)
       .send({
@@ -292,7 +370,10 @@ describe('Addis Eats API (e2e)', () => {
         phone: '0911223344',
         lines: [{ dishId: 4, quantity: 1 }],
       })
-      .expect(422);
+      .expect(400);
+    expect((offMenu.body as ApiErrorResponse).message).toBe(
+      'A dish is not on that menu',
+    );
 
     const futureIso = new Date(Date.now() + 86_400_000).toISOString();
     const created = await request(app.getHttpServer())
@@ -311,7 +392,9 @@ describe('Addis Eats API (e2e)', () => {
       .expect(201);
     const order = created.body as Order;
     expect(order.totalSantim).toBe(67500);
+    expect(order.lines[0].unitPriceSantim).toBe(24000);
 
+    // Invalid state transition -> 409; unauthorized role -> 409; role-driven transitions pass
     await request(app.getHttpServer())
       .patch(`/api/v1/orders/${order.id}/status`)
       .set('Authorization', `Bearer ${staffToken}`)
@@ -320,8 +403,26 @@ describe('Addis Eats API (e2e)', () => {
 
     await request(app.getHttpServer())
       .patch(`/api/v1/orders/${order.id}/status`)
-      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Authorization', `Bearer ${courierToken}`)
       .send({ status: 'PREPARING' })
+      .expect(409);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/orders/${order.id}/status`)
+      .set('Authorization', `Bearer ${restaurantOwnerToken}`)
+      .send({ status: 'PREPARING' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/orders/${order.id}/status`)
+      .set('Authorization', `Bearer ${courierToken}`)
+      .send({ status: 'ON_THE_WAY' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/orders/${order.id}/status`)
+      .set('Authorization', `Bearer ${courierToken}`)
+      .send({ status: 'DELIVERED' })
       .expect(200);
   });
 
