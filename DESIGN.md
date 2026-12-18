@@ -88,11 +88,12 @@ erDiagram
 | `phone` matches Ethiopian TeleBirr format `/^(?:\+251\|0)9\d{8}$/` | `IsTeleBirrNumber` (`src/common/validators/is-telebirr-number.validator.ts`), `CreateOrderDto`, `RegisterDto` (DTO) | Enforced |
 | `scheduledFor` required and must be future `Date` when `isScheduled` is `true` | `ScheduledNeedsTimeConstraint` (`src/common/validators/scheduled-needs-time.validator.ts`), `CreateOrderDto` (DTO) | Enforced |
 | Order creation guard order: restaurant exists (`404`) -> open (`409`) -> menu match (`422`) | `OrdersService.create` (`src/orders/orders.service.ts`) (Service) | Enforced |
-| Customers read only own orders; stranger `GET /orders/:id` masked as `404` | `OrdersService.findAll`, `OrdersService.findOne` (`src/orders/orders.service.ts`) (Service) | Enforced |
-| Customers may `DELETE /orders/:id` only on own `PENDING` orders (`403` otherwise) | `OrdersService.deleteOrCancel` (`src/orders/orders.service.ts`) (Service) | Enforced |
+| Customers read only own orders; couriers read only assigned orders (`courierId`); restaurants read only own restaurant orders (`restaurantId`); stranger reads masked as `404` | `OrdersService.findAll`, `OrdersService.findOne` (`src/orders/orders.service.ts`) (Service) | Enforced |
+| Customers may `DELETE /orders/:id` only on own `PENDING` orders (`403` otherwise); couriers/restaurants rejected (`403`) | `@Roles('customer', 'staff')` (`orders.controller.ts`), `OrdersService.deleteOrCancel` (`src/orders/orders.service.ts`) | Enforced |
+| Restaurant owners may `PATCH /dishes/:id` only for their own `restaurantId` (cross-tenant dish masked as `404`) | `@Roles('restaurant', 'staff')`, `DishPolicy` (`dish.policy.ts`), `DishPolicyGuard` (`dish-policy.guard.ts`) | Enforced |
 | Self-registration always assigns `customer`; client `roles` rejected (`400`) | `RegisterDto` + `ValidationPipe` (`forbidNonWhitelisted`), `AuthService.register` (Service) | Enforced |
-| Confirmation email recipient resolved server-side and idempotent per `order-confirmed:${id}` | `NotificationsService.orderPlaced` (`src/notifications/notifications.service.ts`) (Service) | Enforced |
-| Relational FK uniqueness/cascade constraints (`email` UK, `order_lines` FK, `courierId`) | Target DB layer (Module 5) — currently in-memory `Map` stores without `courierId` | Gap (see Sec. 7) |
+| Confirmation email recipient resolved server-side and idempotent per `order-confirmed:${id}`; status changes decoupled via `EventEmitter2` -> BullMQ + WS rooms | `NotificationsService.orderPlaced`, `NotificationsListener` (`notifications.listener.ts`), `OrdersGateway`, `RestaurantsGateway` | Enforced |
+| Relational FK uniqueness/cascade constraints (`email` UK, `order_lines` FK, DB transactions) | Target DB layer (Module 5) — currently in-memory `Map` stores (`Order.courierId` present in memory) | Gap (see Sec. 7) |
 
 ### Order Status Machine
 
@@ -118,7 +119,7 @@ Any transition not listed below throws `InvalidTransitionError` and returns **HT
 | `User.role` / `restaurantId` | `users.role` / `users.restaurant_id` | Not accepted on `RegisterDto`; `AuthUserDto.role` (out) |
 | `User.passwordHash` | `users.password_hash` | `RegisterDto.password` / `LoginDto.password` (in only, omitted out) |
 | `Order.id` / `restaurantId` | `orders.id` / `orders.restaurant_id` | `OrderResponseDto.id` / `CreateOrderDto.restaurantId` |
-| `Order.userId` (target `customerId`) / `courierId` | `orders.customer_id` / `orders.courier_id` | Derived from JWT `sub` (`userId` out; `courierId` gap) |
+| `Order.userId` (`customerId`) / `courierId` | `orders.customer_id` / `orders.courier_id` | Derived from JWT `sub` (`userId`, `courierId` nullable out) |
 | `Order.phone` / `totalSantim` / `status` | `orders.phone` / `orders.total_santim` / `orders.status` | `CreateOrderDto.phone`; `totalSantim` & `status` server-derived (`OrderResponseDto`) |
 | `Order.lines[]` (`unitPriceSantim`, `quantity`, `dishId`) | `order_lines` (`unit_price_santim`, `quantity`, `dish_id`) | `CreateOrderDto.lines` (`OrderLineDto[]`) / `OrderResponseDto.lines` (`OrderLineResponseDto[]`) |
 | `Order.isScheduled` / `scheduledFor` / `createdAt` | `orders.is_scheduled` / `scheduled_for` / `created_at` | `CreateOrderDto.isScheduled`, `scheduledFor` / `OrderResponseDto` |
@@ -142,13 +143,13 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 | `/api/v1/dishes` | `GET` | Bearer JWT (any role) | `200` — `Page<DishDto>` (optional `?restaurantId`, `page`, `pageSize`) | `400`, `401`, `429` |
 | `/api/v1/dishes/:id` | `GET` | Bearer JWT (any role) | `200` — `DishDto` | `400`, `401`, `404`, `429` |
 | `/api/v1/dishes` | `POST` | Bearer JWT + `@Roles('staff')` | `201` — `DishDto` | `400`, `401`, `403`, `429` |
-| `/api/v1/dishes/:id` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'staff')` + `@CheckPolicy('manage')` | `200` — `DishDto` (`UpdateDishDto`) | `400`, `401`, `403`, `404`, `429` |
-| `/api/v1/orders` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `Page<OrderResponseDto>` (`page`, `pageSize`) | `400`, `401`, `429` |
-| `/api/v1/orders/:id` | `GET` | Bearer JWT (customer: own; staff: all) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `429` |
-| `/api/v1/orders` | `POST` | Bearer JWT (any role; optional `Idempotency-Key`) | `201` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `429` |
-| `/api/v1/orders/:id/status` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'courier', 'customer', 'staff')` (`TRANSITIONS`) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
-| `/api/v1/orders/:id/cancel` | `POST` | Bearer JWT (customer: own; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `409`, `429` |
-| `/api/v1/orders/:id` | `DELETE` | Bearer JWT (customer: own `PENDING`; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/dishes/:id` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'staff')` + `@CheckPolicy('manage')` | `200` — `DishDto` (`UpdateDishDto`; emits `dish.updated`) | `400`, `401`, `403`, `404`, `429` |
+| `/api/v1/orders` | `GET` | Bearer JWT (customer: own; courier: assigned `courierId`; restaurant: own `restaurantId`; staff: all) | `200` — `Page<OrderResponseDto>` (`page`, `pageSize`) | `400`, `401`, `429` |
+| `/api/v1/orders/:id` | `GET` | Bearer JWT (customer: own; courier: assigned `courierId`; restaurant: own `restaurantId`; staff: all) | `200` — `OrderResponseDto` | `400`, `401`, `404`, `429` |
+| `/api/v1/orders` | `POST` | Bearer JWT + `@Roles('customer', 'staff')` (optional `Idempotency-Key`) | `201` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/orders/:id/status` | `PATCH` | Bearer JWT + `@Roles('restaurant', 'courier', 'customer', 'staff')` (`TRANSITIONS` + tenant scope) | `200` — `OrderResponseDto` (emits `order.status.changed`) | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/orders/:id/cancel` | `POST` | Bearer JWT + `@Roles('customer', 'restaurant', 'staff')` (own scope) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `/api/v1/orders/:id` | `DELETE` | Bearer JWT + `@Roles('customer', 'staff')` (customer: own `PENDING`; staff: any) | `200` — `OrderResponseDto` | `400`, `401`, `403`, `404`, `409`, `429` |
 | `/api/v1/support-messages` | `POST` | Bearer JWT (any role) | `201` — `SupportMessage` (`category: null`) | `400`, `401`, `429` |
 | `/api/v1/support-messages/:id` | `GET` | Bearer JWT (customer: own; staff: any) | `200` — `SupportMessage` | `400`, `401`, `404`, `429` |
 | `/api/v1/health` | `GET` | `@Public()` | `200` — `{ status: 'ok' }` | `429` |
@@ -192,11 +193,11 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 
 ### Module Graph (`src/app.module.ts`)
 
-`AppModule` imports global `ConfigModule`, `ThrottlerModule`, and `LoggerModule`, plus:
+`AppModule` imports global `ConfigModule`, `EventEmitterModule`, `BullModule` (`REDIS_URL`), `ThrottlerModule`, and `LoggerModule`, plus:
 - `UsersModule` -> `AuthModule`
-- `RestaurantsCoreModule` -> `DishesModule` -> `RestaurantsModule` (avoids circular dependency without `forwardRef`)
-- `MailModule` + `RestaurantsModule` -> `NotificationsModule`
-- `RestaurantsModule` + `DishesModule` + `NotificationsModule` -> `OrdersModule`
+- `RestaurantsCoreModule` -> `DishesModule` -> `RestaurantsModule` (includes `RestaurantsGateway` listening on `@OnEvent('dish.updated')`, zero `forwardRef`)
+- `MailModule` + `RestaurantsModule` + `BullModule(order-status)` -> `NotificationsModule` (includes `NotificationsListener` handling `@OnEvent('order.status.changed')`)
+- `RestaurantsModule` + `DishesModule` + `NotificationsModule` -> `OrdersModule` (includes `OrdersGateway` listening on `@OnEvent('order.status.changed')`)
 - Standalone leaf modules: `SupportMessagesModule`, `HealthModule`, `PaymentsModule` (scaffolded)
 
 ---
@@ -252,10 +253,9 @@ All routes are prefixed with `/api/v1` unless noted (`Swagger` at `/docs` and `/
 
 | This document says | The code does | `GAPS.md` Ref | Target Date |
 | --- | --- | --- | --- |
-| Entities (`User`, `Restaurant`, `Dish`, `Order`, `OrderLine`, `SupportMessage`) persist in a relational DB with `Order.courierId`. | Repositories use in-memory `Map` stores hydrated from `./tmp/seed-state.json`; `Order` has `userId` only (`courierId` absent). | Gap 1 | Day 73 |
-| ~~Order status transitions enforce per-role ownership (`restaurant` accepts/refuses, `courier` collects/delivers).~~ | ~~Resolved (Day 72): `TRANSITIONS` table (`src/orders/transitions.ts`) enforces role-specific transitions on `PATCH /api/v1/orders/:id/status` with `staff` bypass.~~ | ~~Gap 4~~ | Resolved (Day 72) |
+| Entities (`User`, `Restaurant`, `Dish`, `Order`, `OrderLine`, `SupportMessage`) persist in a relational DB (`Order.courierId` populated). | Repositories use in-memory `Map` stores hydrated from `./tmp/seed-state.json`; `Order.courierId` is implemented in memory (`seed.ts`, `OrdersService`). | Gap 1 | Module 5 (DB wiring) |
+| ~~Order status transitions enforce per-role ownership (`restaurant` accepts/refuses, `courier` collects/delivers, couriers only read assigned orders, cross-tenant dish edits return `404`).~~ | ~~Resolved (Day 72–73): `TRANSITIONS` table, `DishPolicyGuard` cross-tenant `404`, explicit `@Roles()` across order endpoints, and courier/restaurant `OrdersService` scoping enforced (`authz-matrix.sh` 45/45, `attack.sh` 13/13).~~ | ~~Gap 4~~ | Resolved (Day 72–73) |
 | ~~Order creation snapshots `unitPriceSantim`, collection routes return `Page<T>`, and `priceSantim` stays integer-only.~~ | ~~Resolved (Day 72): `OrdersService.create` snapshots `unitPriceSantim` via `DishesService.findManyIn`, all collection endpoints return `Page<T>`, and `priceSantim` uses integers only.~~ | ~~Gap 4~~ | Resolved (Day 72) |
-| Failed email notifications are retried rather than permanently dropped (`D4`). | `NotificationsService.dispatchOrderEmail` adds `idempotencyKey` to `sentKeys` before `mailer.send(...).catch(...)` and logs errors without retrying. | Gap 1 | Day 73 |
-| Rate limiting and refresh tokens use shared Redis state (`REDIS_URL`) with per-device revocation. | `ThrottlerModule` and `LoginRateLimiterService` use process-local `Map` counters; `POST /auth/logout` clears single `refreshTokenHash` globally across devices (no `/auth/refresh`). | Gap 2, Gap 5 | Day 73 |
-| ~~Full resource endpoints exist (`PATCH /dishes/:id`, `GET /restaurants/:id/dishes`, `POST /auth/logout`).~~ | ~~Resolved (Day 72) for `PATCH /dishes/:id` (`DishPolicy`), `GET /restaurants/:id/dishes`, and `POST /auth/logout`; `PATCH /restaurants/:id` and `docs/api-standard.md` `/api/v1` updates remain.~~ | Gap 4 | Day 74 |
-| `UPLOAD_DIR` supports media uploads with orphan file sweeps verified above 50 files. | `UPLOAD_DIR` is Joi-validated in `env.validation.ts`, but no upload endpoint or >50-file sweep stress test exists yet. | Gap 3 | Day 74 |
+| ~~Services decouple status/dish updates from WS gateways and queues via `EventEmitter2` (`order.status.changed`, `dish.updated`).~~ | ~~Resolved (Day 73): `OrdersService` & `DishesService` emit domain events; `OrdersGateway` (`order:${id}`), `RestaurantsGateway` (`restaurant:${id}`), and `NotificationsListener` (`order-status` queue) subscribe via `@OnEvent`.~~ | Gap 3 | Resolved (Day 73; Redis worker Module 5) |
+| Rate limiting, BullMQ background workers, and refresh tokens use shared Redis state (`REDIS_URL`) with per-device revocation. | `ThrottlerModule` and `LoginRateLimiterService` use process-local `Map` counters; `NotificationsListener` gracefully logs if Redis is offline; `POST /auth/logout` clears single `refreshTokenHash` globally (no `/auth/refresh`). | Gap 2, Gap 3 | Module 5 (Redis + Auth rotation) |
+| `PaymentsModule` and `PATCH /restaurants/:id` exist alongside documented `/api/v1` standards. | `PaymentsModule` is intentionally scaffolded offline and `PATCH /restaurants/:id` deferred; upload routes (`UPLOAD_DIR`) omitted to control scope. | Gap 4, Gap 5 | Module 5–6 |

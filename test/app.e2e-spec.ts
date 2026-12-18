@@ -258,7 +258,7 @@ describe('Addis Eats API (e2e)', () => {
       .patch('/api/v1/dishes/4')
       .set('Authorization', `Bearer ${restaurantOwnerToken}`)
       .send({ priceSantim: 27000 })
-      .expect(403);
+      .expect(404);
 
     await request(app.getHttpServer())
       .patch('/api/v1/dishes/1')

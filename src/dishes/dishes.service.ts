@@ -1,9 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   DishNotFoundError,
   InvalidRestaurantReferenceError,
 } from '../common/errors/domain.errors';
+import {
+  DISH_UPDATED_EVENT,
+  DishUpdatedEvent,
+} from '../common/events/domain-events';
 import { Page, PageQueryDto, paginate } from '../common/pagination';
 import {
   RESTAURANT_REPOSITORY,
@@ -24,6 +29,8 @@ export class DishesService {
     private readonly dishRepository: DishRepository,
     @Inject(RESTAURANT_REPOSITORY)
     private readonly restaurantRepository: RestaurantRepository,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   findAll(restaurantId?: number): Dish[] {
@@ -111,6 +118,13 @@ export class DishesService {
     };
 
     const saved = this.dishRepository.save(updated);
+    const event: DishUpdatedEvent = {
+      dishId: saved.id,
+      restaurantId: saved.restaurantId,
+      priceSantim: saved.priceSantim,
+      available: saved.available ?? true,
+    };
+    this.eventEmitter?.emit(DISH_UPDATED_EVENT, event);
     this.logger.info(
       {
         dishId: saved.id,

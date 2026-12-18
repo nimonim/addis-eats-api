@@ -3,6 +3,7 @@ import { DishesModule } from '../dishes/dishes.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RestaurantsModule } from '../restaurants/restaurants.module';
 import { OrdersController } from './orders.controller';
+import { OrdersGateway } from './orders.gateway';
 import { InMemoryOrderRepository, ORDER_REPOSITORY } from './orders.repository';
 import { OrdersService } from './orders.service';
 
@@ -11,6 +12,7 @@ import { OrdersService } from './orders.service';
   controllers: [OrdersController],
   providers: [
     OrdersService,
+    OrdersGateway,
     {
       provide: ORDER_REPOSITORY,
       useClass: InMemoryOrderRepository,

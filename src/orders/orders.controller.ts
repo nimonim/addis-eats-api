@@ -77,6 +77,7 @@ export class OrdersController {
   }
 
   @Post()
+  @Roles('customer', 'staff')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new food delivery order' })
   @ApiHeader({
@@ -94,6 +95,7 @@ export class OrdersController {
       'Validation failed (TeleBirr phone, nested lines, scheduled time, or disallowed fields).',
   })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  @ApiForbiddenResponse({ description: 'Only customers and staff can create orders.' })
   @ApiNotFoundResponse({ description: 'Referenced restaurant does not exist.' })
   @ApiConflictResponse({ description: 'Referenced restaurant is currently closed.' })
   @ApiUnprocessableEntityResponse({
@@ -129,6 +131,7 @@ export class OrdersController {
   }
 
   @Post(':id/cancel')
+  @Roles('customer', 'restaurant', 'staff')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an active order if transition is permitted' })
   @ApiParam({ name: 'id', type: Number, example: 1 })
@@ -138,6 +141,7 @@ export class OrdersController {
   })
   @ApiBadRequestResponse({ description: 'Order ID must be a valid integer.' })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  @ApiForbiddenResponse({ description: 'Insufficient permissions to cancel order.' })
   @ApiNotFoundResponse({ description: 'Order with the given ID was not found.' })
   @ApiConflictResponse({ description: 'Order cannot be cancelled from its current status.' })
   cancel(
@@ -148,6 +152,7 @@ export class OrdersController {
   }
 
   @Delete(':id')
+  @Roles('customer', 'staff')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel a PENDING order as owner, or delete/cancel as staff' })
   @ApiParam({ name: 'id', type: Number, example: 1 })

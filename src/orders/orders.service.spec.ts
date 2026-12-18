@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PinoLogger } from 'nestjs-pino';
 import {
   OrderDeletionForbiddenError,
@@ -6,6 +7,10 @@ import {
   RestaurantClosedError,
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
+import {
+  DISH_UPDATED_EVENT,
+  ORDER_STATUS_CHANGED_EVENT,
+} from '../common/events/domain-events';
 import { InMemoryDishRepository } from '../dishes/dishes.repository';
 import { DishesService } from '../dishes/dishes.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -28,6 +33,26 @@ describe('OrdersService', () => {
   let dishesService: DishesService;
   let dishRepo: InMemoryDishRepository;
   let notifications: { orderPlaced: jest.Mock; orderStatusChanged: jest.Mock };
+  let eventEmitter: { emit: jest.Mock };
+
+  const courier1: AuthenticatedUser = {
+    id: 3,
+    name: 'Kebede Alemu',
+    email: 'kebede@example.et',
+    phone: '+251933445566',
+    role: 'courier',
+    roles: ['courier'],
+  };
+
+  const restaurantOwner2: AuthenticatedUser = {
+    id: 99,
+    name: 'Kategna Owner',
+    email: 'kategna@example.et',
+    phone: '+251966778899',
+    role: 'restaurant',
+    roles: ['restaurant'],
+    restaurantId: 2,
+  };
 
   const customer1: AuthenticatedUser = {
     id: 1,
@@ -52,12 +77,14 @@ describe('OrdersService', () => {
       orderPlaced: jest.fn(),
       orderStatusChanged: jest.fn(),
     };
+    eventEmitter = { emit: jest.fn() };
     const restaurantRepo = new InMemoryRestaurantRepository();
     dishRepo = new InMemoryDishRepository();
     dishesService = new DishesService(
       createLoggerStub(),
       dishRepo,
       restaurantRepo,
+      eventEmitter as unknown as EventEmitter2,
     );
     service = new OrdersService(
       createLoggerStub(),
@@ -65,6 +92,7 @@ describe('OrdersService', () => {
       restaurantRepo,
       dishesService,
       notifications as unknown as NotificationsService,
+      eventEmitter as unknown as EventEmitter2,
     );
   });
 
@@ -126,6 +154,12 @@ describe('OrdersService', () => {
     expect(dish1).toBeDefined();
     if (dish1) {
       dishesService.update(dish1, { priceSantim: 35000 });
+      expect(eventEmitter.emit).toHaveBeenCalledWith(DISH_UPDATED_EVENT, {
+        dishId: 1,
+        restaurantId: 1,
+        priceSantim: 35000,
+        available: true,
+      });
     }
     const fetched = service.findOne(created.id, customer1);
     expect(fetched.lines[0].unitPriceSantim).toBe(24000);
@@ -155,6 +189,23 @@ describe('OrdersService', () => {
 
     const preparing = service.updateStatus(order.id, 'PREPARING');
     expect(preparing.status).toBe('PREPARING');
+    expect(eventEmitter.emit).toHaveBeenCalledWith(ORDER_STATUS_CHANGED_EVENT, {
+      orderId: order.id,
+      from: 'PENDING',
+      to: 'PREPARING',
+      customerId: customer1.id,
+      courierId: null,
+    });
+    expect(() => service.findOne(order.id, courier1)).toThrow(
+      OrderNotFoundError,
+    );
+    expect(() => service.findOne(order.id, restaurantOwner2)).toThrow(
+      OrderNotFoundError,
+    );
+
+    const onTheWay = service.updateStatus(order.id, 'ON_THE_WAY', courier1);
+    expect(onTheWay.courierId).toBe(courier1.id);
+    expect(service.findOne(order.id, courier1).id).toBe(order.id);
     expect(() => service.deleteOrCancel(order.id, customer1)).toThrow(
       OrderDeletionForbiddenError,
     );

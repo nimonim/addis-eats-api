@@ -45,6 +45,9 @@ export class DishPolicyGuard implements CanActivate {
     }
 
     if (!this.dishPolicy.can(request.user, action, dish)) {
+      if (request.user?.role === 'restaurant') {
+        throw new DishNotFoundError(id);
+      }
       throw new ForbiddenException('You do not have permission to manage this dish');
     }
 

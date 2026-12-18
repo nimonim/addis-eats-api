@@ -689,6 +689,9 @@
           "401": {
             "description": "Authentication required."
           },
+          "403": {
+            "description": "Only customers and staff can create orders."
+          },
           "404": {
             "description": "Referenced restaurant does not exist."
           },
@@ -910,6 +913,9 @@
           },
           "401": {
             "description": "Authentication required."
+          },
+          "403": {
+            "description": "Insufficient permissions to cancel order."
           },
           "404": {
             "description": "Order with the given ID was not found."
@@ -1385,6 +1391,11 @@
           "userId": {
             "type": "number",
             "example": 1
+          },
+          "courierId": {
+            "type": "number",
+            "nullable": true,
+            "example": null
           },
           "restaurantId": {
             "type": "number",

@@ -1,4 +1,5 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   OrderDeletionForbiddenError,
@@ -6,6 +7,10 @@ import {
   RestaurantClosedError,
   RestaurantNotFoundError,
 } from '../common/errors/domain.errors';
+import {
+  ORDER_STATUS_CHANGED_EVENT,
+  OrderStatusChangedEvent,
+} from '../common/events/domain-events';
 import { calculateLineTotalSantim } from '../common/utils/money.util';
 import { DishesService } from '../dishes/dishes.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -43,32 +48,23 @@ export class OrdersService {
     private readonly restaurantRepository: RestaurantRepository,
     private readonly dishesService: DishesService,
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   findAll(currentUser?: AuthenticatedUser): Order[] {
     const allOrders = this.orderRepository.all();
-    const visible =
-      currentUser && currentUser.role === 'customer'
-        ? allOrders.filter((order) => order.userId === currentUser.id)
-        : allOrders;
+    const visible = this.filterVisibleOrders(allOrders, currentUser);
     this.logger.info({ count: visible.length }, 'Fetched orders');
     return visible;
   }
 
   findOne(id: number, currentUser?: AuthenticatedUser): Order {
     const order = this.orderRepository.byId(id);
-    if (!order) {
-      this.logger.warn({ orderId: id }, 'Order not found');
-      throw new OrderNotFoundError(id);
-    }
-    if (
-      currentUser &&
-      currentUser.role === 'customer' &&
-      order.userId !== currentUser.id
-    ) {
+    if (!order || !this.canReadOrder(order, currentUser)) {
       this.logger.warn(
-        { orderId: id, requesterId: currentUser.id },
-        'Masked cross-customer order read as 404',
+        { orderId: id, requesterId: currentUser?.id ?? null },
+        'Order not found or inaccessible to requester',
       );
       throw new OrderNotFoundError(id);
     }
@@ -163,6 +159,7 @@ export class OrdersService {
     const order: Order = {
       id: nextId,
       userId: currentUser?.id,
+      courierId: null,
       restaurantId: restaurant.id,
       phone: dto.phone,
       user: this.resolveOrderUser(dto.phone, restaurant, currentUser),
@@ -196,7 +193,14 @@ export class OrdersService {
     nextStatus: OrderStatus,
     currentUser?: AuthenticatedUser,
   ): Order {
-    const order = this.findOne(id, currentUser);
+    const order = this.orderRepository.byId(id);
+    if (!order || !this.canActOnOrder(order, currentUser)) {
+      this.logger.warn(
+        { orderId: id, requesterId: currentUser?.id ?? null },
+        'Order not found or outside requester tenant scope',
+      );
+      throw new OrderNotFoundError(id);
+    }
     const previousStatus = order.status;
 
     assertCanTransition(
@@ -206,13 +210,26 @@ export class OrdersService {
     );
 
     order.status = nextStatus;
+    if (
+      currentUser?.role === 'courier' &&
+      nextStatus === 'ON_THE_WAY' &&
+      (order.courierId === undefined || order.courierId === null)
+    ) {
+      order.courierId = currentUser.id;
+    }
     const saved = this.orderRepository.save(order);
+    const event: OrderStatusChangedEvent = {
+      orderId: saved.id,
+      from: previousStatus,
+      to: saved.status,
+      customerId: saved.userId ?? null,
+      courierId: saved.courierId ?? null,
+    };
+    this.eventEmitter?.emit(ORDER_STATUS_CHANGED_EVENT, event);
     this.logger.info(
       { orderId: saved.id, fromStatus: previousStatus, toStatus: saved.status },
       'Updated order status',
     );
-
-    this.notificationsService.orderStatusChanged(saved, saved.status);
 
     return saved;
   }
@@ -246,6 +263,60 @@ export class OrdersService {
     }
 
     return this.updateStatus(id, 'CANCELLED', currentUser);
+  }
+
+  private filterVisibleOrders(
+    orders: Order[],
+    currentUser?: AuthenticatedUser,
+  ): Order[] {
+    if (!currentUser || currentUser.role === 'staff') {
+      return orders;
+    }
+    return orders.filter((order) => this.canReadOrder(order, currentUser));
+  }
+
+  private canReadOrder(
+    order: Order,
+    currentUser?: AuthenticatedUser,
+  ): boolean {
+    if (!currentUser || currentUser.role === 'staff') {
+      return true;
+    }
+    switch (currentUser.role) {
+      case 'customer':
+        return order.userId === currentUser.id;
+      case 'courier':
+        return order.courierId === currentUser.id;
+      case 'restaurant':
+        return (
+          currentUser.restaurantId !== undefined &&
+          order.restaurantId === currentUser.restaurantId
+        );
+    }
+  }
+
+  private canActOnOrder(
+    order: Order,
+    currentUser?: AuthenticatedUser,
+  ): boolean {
+    if (!currentUser || currentUser.role === 'staff') {
+      return true;
+    }
+    switch (currentUser.role) {
+      case 'customer':
+        return order.userId === currentUser.id;
+      case 'restaurant':
+        return (
+          currentUser.restaurantId !== undefined &&
+          order.restaurantId === currentUser.restaurantId
+        );
+      case 'courier':
+        return (
+          order.courierId === undefined ||
+          order.courierId === null ||
+          order.courierId === currentUser.id
+        );
+    }
   }
 
   private resolveOrderUser(

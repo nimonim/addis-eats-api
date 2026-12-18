@@ -187,6 +187,120 @@
               }
             }
           }
+        },
+        {
+          "name": "Log in as courier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier login succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Courier login persists courierToken to environment', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.role).to.eql('courier');",
+                  "  pm.environment.set('courierToken', body.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"kebede@example.et\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Log in as restaurant owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Restaurant owner login succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Restaurant owner login persists restaurantToken to environment', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.role).to.eql('restaurant');",
+                  "  pm.environment.set('restaurantToken', body.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-request-id",
+                "value": "newman-{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"yod@example.et\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1030,6 +1144,369 @@
                   "language": "json"
                 }
               }
+            }
+          }
+        },
+        {
+          "name": "Create dish as customer (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer creating a dish returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Customer creating a dish returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "  pm.expect(body).to.not.have.property('stack');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes",
+              "host": ["{{baseUrl}}"],
+              "path": ["dishes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Forbidden Tibs\",\n  \"priceSantim\": 20000,\n  \"restaurantId\": {{openRestaurantId}}\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Create dish as restaurant owner (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Restaurant creating a dish returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Restaurant creating a dish returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes",
+              "host": ["{{baseUrl}}"],
+              "path": ["dishes"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{restaurantToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Staff-Only Dish\",\n  \"priceSantim\": 20000,\n  \"restaurantId\": {{openRestaurantId}}\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Create restaurant as courier (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier creating a restaurant returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Courier creating a restaurant returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/restaurants",
+              "host": ["{{baseUrl}}"],
+              "path": ["restaurants"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{courierToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Courier Kitchen\",\n  \"area\": \"Bole\",\n  \"isOpen\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Update dish as courier (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier updating a dish returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Courier updating a dish returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes/{{openDishId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["dishes", "{{openDishId}}"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{courierToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"available\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Create order as courier (403 refusal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier creating an order returns HTTP 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Courier creating an order returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{courierToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": {{openRestaurantId}},\n  \"phone\": \"+251933445566\",\n  \"lines\": [{ \"dishId\": {{openDishId}}, \"quantity\": 1 }]\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Cross-tenant dish edit as restaurant owner (404 own-only check)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Restaurant editing another restaurant dish returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Cross-tenant dish edit returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes/{{closedDishId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["dishes", "{{closedDishId}}"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{restaurantToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priceSantim\": 27000\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        },
+        {
+          "name": "Courier cannot read unassigned order (404 own-only check)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier reading unassigned order returns HTTP 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Unassigned order refusal returns standard error shape keys', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.include.keys('statusCode', 'message', 'path', 'requestId');",
+                  "  pm.expect(body.statusCode).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/{{strangerOrderId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders", "{{strangerOrderId}}"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{courierToken}}", "type": "string" }]
+            }
+          }
+        },
+        {
+          "name": "Courier reads assigned order (200 own-only check)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Courier reading assigned order returns HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Assigned order includes courierId and integer totalSantim', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.courierId).to.eql(3);",
+                  "  pm.expect(Number.isInteger(body.totalSantim)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/3",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders", "3"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{courierToken}}", "type": "string" }]
+            }
+          }
+        },
+        {
+          "name": "Restaurant owner updates own dish (200 own-only check)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Restaurant updating own dish succeeds with HTTP 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Updated dish keeps integer priceSantim', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(Number.isInteger(body.priceSantim)).to.be.true;",
+                  "  pm.expect(body.available).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-request-id", "value": "newman-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dishes/{{openDishId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["dishes", "{{openDishId}}"]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{restaurantToken}}", "type": "string" }]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"available\": true\n}",
+              "options": { "raw": { "language": "json" } }
             }
           }
         }

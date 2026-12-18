@@ -101,6 +101,7 @@ export function buildCanonicalSeedSnapshot(
     {
       id: 1,
       userId: 1,
+      courierId: null,
       restaurantId: 1,
       phone: '+251911223344',
       user: { name: 'Almaz Tadesse', email: 'almaz@example.et' },
@@ -114,6 +115,7 @@ export function buildCanonicalSeedSnapshot(
     {
       id: 2,
       userId: 1,
+      courierId: null,
       restaurantId: 1,
       phone: '+251911223344',
       user: { name: 'Almaz Tadesse', email: 'almaz@example.et' },
@@ -127,6 +129,7 @@ export function buildCanonicalSeedSnapshot(
     {
       id: 3,
       userId: 2,
+      courierId: 3,
       restaurantId: 1,
       phone: '+251922334455',
       user: { name: 'Dawit Bekele', email: 'dawit@example.et' },
@@ -140,6 +143,7 @@ export function buildCanonicalSeedSnapshot(
     {
       id: 4,
       userId: 2,
+      courierId: 3,
       restaurantId: 1,
       phone: '+251922334455',
       user: { name: 'Dawit Bekele', email: 'dawit@example.et' },

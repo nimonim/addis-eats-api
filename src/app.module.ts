@@ -1,6 +1,8 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module';
@@ -27,6 +29,29 @@ import { UsersModule } from './users/users.module';
       isGlobal: true,
       envFilePath: ['.env', '.env.local'],
       validationSchema: envValidationSchema,
+    }),
+    EventEmitterModule.forRoot(),
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const redisUri = new URL(configService.getOrThrow<string>('REDIS_URL'));
+        return {
+          connection: {
+            host: redisUri.hostname || 'localhost',
+            port: redisUri.port ? Number(redisUri.port) : 6379,
+            ...(redisUri.username
+              ? { username: decodeURIComponent(redisUri.username) }
+              : {}),
+            ...(redisUri.password
+              ? { password: decodeURIComponent(redisUri.password) }
+              : {}),
+            lazyConnect: true,
+            enableOfflineQueue: false,
+            maxRetriesPerRequest: 1,
+            retryStrategy: (times: number) => (times > 1 ? null : 200),
+          },
+        };
+      },
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],

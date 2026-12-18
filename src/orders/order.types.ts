@@ -32,6 +32,7 @@ export interface OrderUser {
 export interface Order {
   readonly id: number;
   readonly userId?: number;
+  courierId?: number | null;
   readonly restaurantId: number;
   readonly phone: string;
   readonly user?: OrderUser;

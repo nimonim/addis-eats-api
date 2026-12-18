@@ -33,6 +33,9 @@ export class OrderResponseDto {
   @ApiProperty({ example: 1, required: false })
   userId?: number;
 
+  @ApiProperty({ type: Number, nullable: true, example: null, required: false })
+  courierId?: number | null;
+
   @ApiProperty({ example: 1 })
   restaurantId!: number;
 
