@@ -13,6 +13,7 @@ import { Dish } from './dish.types';
 import { DISH_REPOSITORY, DishRepository } from './dishes.repository';
 import { CreateDishDto } from './dto/create-dish.dto';
 import { DishDto } from './dto/dish.dto';
+import { UpdateDishDto } from './dto/update-dish.dto';
 
 @Injectable()
 export class DishesService {
@@ -88,6 +89,29 @@ export class DishesService {
         priceSantim: saved.priceSantim,
       },
       'Created dish',
+    );
+    return saved;
+  }
+
+  update(dish: Dish, dto: UpdateDishDto): Dish {
+    const updated: Dish = {
+      ...dish,
+      ...(dto.name !== undefined ? { name: dto.name } : {}),
+      ...(dto.priceSantim !== undefined
+        ? { priceSantim: dto.priceSantim }
+        : {}),
+      ...(dto.available !== undefined ? { available: dto.available } : {}),
+    };
+
+    const saved = this.dishRepository.save(updated);
+    this.logger.info(
+      {
+        dishId: saved.id,
+        restaurantId: saved.restaurantId,
+        priceSantim: saved.priceSantim,
+        available: saved.available,
+      },
+      'Updated dish',
     );
     return saved;
   }
