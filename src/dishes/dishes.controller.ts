@@ -20,17 +20,18 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
-  ApiQuery,
   ApiSecurity,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { Page, paginate } from '../common/pagination';
 import { CheckPolicy } from './decorators/check-policy.decorator';
 import { CurrentDish } from './decorators/current-dish.decorator';
 import { Dish } from './dish.types';
 import { DishesService } from './dishes.service';
 import { CreateDishDto } from './dto/create-dish.dto';
+import { DishQueryDto } from './dto/dish-query.dto';
 import { DishDto } from './dto/dish.dto';
 import { UpdateDishDto } from './dto/update-dish.dto';
 import { DishPolicyGuard } from './guards/dish-policy.guard';
@@ -43,21 +44,12 @@ export class DishesController {
   constructor(private readonly dishesService: DishesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List all dishes, optionally filtered by restaurant ID' })
-  @ApiQuery({
-    name: 'restaurantId',
-    type: Number,
-    required: false,
-    description: 'Filter dishes belonging to a specific restaurant ID',
-  })
-  @ApiOkResponse({ description: 'List of matching dishes returned.' })
-  @ApiBadRequestResponse({ description: 'restaurantId query parameter must be an integer.' })
+  @ApiOperation({ summary: 'List paginated dishes, optionally filtered by restaurant ID' })
+  @ApiOkResponse({ description: 'Paginated list of matching dishes returned.' })
+  @ApiBadRequestResponse({ description: 'Query parameters invalid.' })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
-  findAll(
-    @Query('restaurantId', new ParseIntPipe({ optional: true }))
-    restaurantId?: number,
-  ): Dish[] {
-    return this.dishesService.findAll(restaurantId);
+  findAll(@Query() query: DishQueryDto): Page<DishDto> {
+    return paginate(this.dishesService.findAll(query.restaurantId), query);
   }
 
   @Get(':id')

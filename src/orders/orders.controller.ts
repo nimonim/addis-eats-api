@@ -10,6 +10,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -29,6 +30,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { Page, PageQueryDto, paginate } from '../common/pagination';
 import { AuthenticatedUser } from '../users/user.types';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
@@ -44,14 +46,17 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List orders visible to the authenticated user' })
+  @ApiOperation({ summary: 'List paginated orders visible to the authenticated user' })
   @ApiOkResponse({
-    description: 'List of orders returned.',
-    type: [OrderResponseDto],
+    description: 'Paginated list of orders returned.',
+    type: Page,
   })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
-  findAll(@CurrentUser() user: AuthenticatedUser): Order[] {
-    return this.ordersService.findAll(user);
+  findAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: PageQueryDto,
+  ): Page<Order> {
+    return paginate(this.ordersService.findAll(user), query);
   }
 
   @Get(':id')

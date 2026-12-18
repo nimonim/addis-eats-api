@@ -18,18 +18,18 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
-  ApiQuery,
   ApiSecurity,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { Page, PageQueryDto } from '../common/pagination';
+import { Page, PageQueryDto, paginate } from '../common/pagination';
 import { DishesService } from '../dishes/dishes.service';
 import { DishDto } from '../dishes/dto/dish.dto';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
-import { AREAS, Area, Restaurant } from './restaurant.types';
+import { RestaurantQueryDto } from './dto/restaurant-query.dto';
+import { Restaurant } from './restaurant.types';
 import { RestaurantsService } from './restaurants.service';
 
 @ApiTags('restaurants')
@@ -43,25 +43,20 @@ export class RestaurantsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'List all restaurants, optionally filtered by area' })
-  @ApiQuery({
-    name: 'area',
-    enum: AREAS,
-    required: false,
-    description: 'Filter restaurants by Addis Ababa neighborhood',
-  })
-  @ApiOkResponse({ description: 'List of matching restaurants returned.' })
+  @ApiOperation({ summary: 'List paginated restaurants, optionally filtered by area' })
+  @ApiOkResponse({ description: 'Paginated list of matching restaurants returned.' })
+  @ApiBadRequestResponse({ description: 'Query parameters invalid.' })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
-  findAll(@Query('area') area?: Area): Restaurant[] {
-    return this.restaurantsService.findAll(area);
+  findAll(@Query() query: RestaurantQueryDto): Page<Restaurant> {
+    return paginate(this.restaurantsService.findAll(query.area), query);
   }
 
   @Get('open')
-  @ApiOperation({ summary: 'List all currently open restaurants' })
-  @ApiOkResponse({ description: 'List of open restaurants returned.' })
+  @ApiOperation({ summary: 'List paginated currently open restaurants' })
+  @ApiOkResponse({ description: 'Paginated list of open restaurants returned.' })
   @ApiUnauthorizedResponse({ description: 'Authentication required.' })
-  findOpen(): Restaurant[] {
-    return this.restaurantsService.findOpen();
+  findOpen(@Query() query: PageQueryDto): Page<Restaurant> {
+    return paginate(this.restaurantsService.findOpen(), query);
   }
 
   @Public()
