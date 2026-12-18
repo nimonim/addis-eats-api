@@ -11,6 +11,7 @@ export interface UserRepository {
   byId(id: number): User | undefined;
   byEmail(email: string): User | undefined;
   save(user: User): User;
+  setRefreshHash(userId: number, hash: string | null): Promise<void>;
 }
 
 export function hashPassword(password: string): string {
@@ -68,6 +69,15 @@ export class InMemoryUserRepository implements UserRepository {
   save(user: User): User {
     this.store.set(user.id, user);
     return user;
+  }
+
+  async setRefreshHash(userId: number, hash: string | null): Promise<void> {
+    const user = this.store.get(userId);
+    if (user) {
+      user.refreshTokenHash = hash;
+      this.store.set(userId, user);
+    }
+    await Promise.resolve();
   }
 
   private loadFromSnapshot(): void {

@@ -9,8 +9,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -20,6 +22,7 @@ import {
 import { Request, Response } from 'express';
 import { AuthenticatedUser } from '../users/user.types';
 import { AuthService } from './auth.service';
+import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 import { AuthResponseDto, AuthUserDto } from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
@@ -59,14 +62,24 @@ export class AuthController {
   @ApiTooManyRequestsResponse({
     description: 'Too many failed login attempts; check Retry-After header.',
   })
-  login(
+  async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): AuthResponseDto {
+  ): Promise<AuthResponseDto> {
     const clientIp = req.ip || 'unknown';
     return this.authService.login(dto, clientIp, (retryAfterSeconds) => {
       res.setHeader('Retry-After', String(retryAfterSeconds));
     });
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Log out and revoke active refresh tokens across devices' })
+  @ApiNoContentResponse({ description: 'Refresh token hash cleared.' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  async logout(@CurrentUser() user: AuthenticatedUser): Promise<void> {
+    await this.authService.logout(user.id);
   }
 }

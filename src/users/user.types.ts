@@ -15,6 +15,7 @@ export interface User {
   role: UserRole;
   restaurantId?: number;
   passwordHash: string;
+  refreshTokenHash?: string | null;
 }
 
 export interface AuthenticatedUser {

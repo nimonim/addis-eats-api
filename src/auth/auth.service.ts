@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
@@ -52,6 +53,7 @@ export class AuthService {
       phone: dto.phone,
       role: 'customer',
       passwordHash: hashPassword(dto.password),
+      refreshTokenHash: null,
     };
 
     const saved = this.userRepository.save(user);
@@ -62,11 +64,11 @@ export class AuthService {
     return toAuthenticatedUser(saved);
   }
 
-  login(
+  async login(
     dto: LoginDto,
     clientIp: string,
     onRateLimited: (retryAfterSeconds: number) => void,
-  ): AuthResponseDto {
+  ): Promise<AuthResponseDto> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const limitKey = `${clientIp}:${normalizedEmail}`;
 
@@ -136,6 +138,11 @@ export class AuthService {
       jwtSecret,
     );
 
+    const refreshHash = createHash('sha256')
+      .update(refreshToken)
+      .digest('hex');
+    await this.userRepository.setRefreshHash(user.id, refreshHash);
+
     this.logger.info(
       { userId: authUser.id, role: authUser.role },
       'User authenticated',
@@ -146,5 +153,10 @@ export class AuthService {
       refreshToken,
       user: authUser,
     };
+  }
+
+  async logout(userId: number): Promise<void> {
+    await this.userRepository.setRefreshHash(userId, null);
+    this.logger.info({ userId }, 'Revoked user refresh token hash');
   }
 }
